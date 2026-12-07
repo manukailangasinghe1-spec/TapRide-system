@@ -173,7 +173,8 @@ def assist_by_pass_key(body: AssistPassKeyBody, background: BackgroundTasks,
     except ValueError as exc:
         raise AppError(422, str(exc)) from exc
     user = db.scalar(select(User).where(User.nic_hash == blind_index(nic, "nic"), User.role == "passenger"))
-    generic = AppError(401, "NIC or pass key is incorrect.")
+    # Not 401: the conductor's own session is valid, and the frontend signs out on 401.
+    generic = AppError(400, "NIC or pass key is incorrect.")
     if user is None:
         raise generic
     passenger = db.scalar(select(Passenger).where(Passenger.user_id == user.id).with_for_update())
