@@ -194,7 +194,10 @@ def test_nic_pass_key_fallback_and_lockout(client, world):
         r = client.post("/api/v1/conductor/assist/pass-key", headers=auth(world["conductor_token"]),
                         json={"action": "exit", "nic": "199512345678", "pass_key": "0000",
                               "stage_id": world["stages"][1].id})
-        assert r.status_code == 401
+        assert r.status_code == 400  # a 401 would sign the conductor out
+        assert r.json()["detail"] == "NIC or pass key is incorrect."
+    # The wrong keys must not end the conductor's own session.
+    assert client.get("/api/v1/conductor/dashboard", headers=auth(world["conductor_token"])).status_code == 200
     r = client.post("/api/v1/conductor/assist/pass-key", headers=auth(world["conductor_token"]),
                     json={"action": "exit", "nic": "199512345678", "pass_key": "4821",
                           "stage_id": world["stages"][1].id})
