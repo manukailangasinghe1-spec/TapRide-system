@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from deps import AppError, CrewCtx, current_conductor, current_driver, db_session
 from models import CashTicket, CrewAssignment, Journey, Passenger, User
 from routers.common import dispatch_queued_emails, email_watermark
-from security import blind_index, normalise_nic, verify_password
+from security import blind_index, burn_password_check, normalise_nic, verify_password
 from services import fares, journeys as journey_svc, qr, reports, wallet as wallet_svc
 
 router = APIRouter(prefix="/api/v1", tags=["crew"])
@@ -163,6 +163,9 @@ def assist_by_qr(body: AssistQrBody, background: BackgroundTasks,
     return result
 
 
+PASS_KEY_FAILED = "NIC or pass key is incorrect. If the passenger has no pass key, use another method or cash."
+
+
 @router.post("/conductor/assist/pass-key", tags=["conductor"])
 def assist_by_pass_key(body: AssistPassKeyBody, background: BackgroundTasks,
                        ctx: CrewCtx = Depends(current_conductor), db: Session = Depends(db_session)) -> dict:
@@ -173,12 +176,16 @@ def assist_by_pass_key(body: AssistPassKeyBody, background: BackgroundTasks,
     except ValueError as exc:
         raise AppError(422, str(exc)) from exc
     user = db.scalar(select(User).where(User.nic_hash == blind_index(nic, "nic"), User.role == "passenger"))
-    generic = AppError(401, "NIC or pass key is incorrect.")
-    if user is None:
-        raise generic
-    passenger = db.scalar(select(Passenger).where(Passenger.user_id == user.id).with_for_update())
+    # Not 401: the conductor's own session is valid, and the frontend signs out on 401.
+    # One answer for an unknown NIC, no pass key and a wrong key, so the reply does
+    # not show whether a NIC is registered; the dummy check keeps the timing the same.
+    generic = AppError(400, PASS_KEY_FAILED)
+    passenger = None
+    if user is not None:
+        passenger = db.scalar(select(Passenger).where(Passenger.user_id == user.id).with_for_update())
     if passenger is None or passenger.pass_key_hash is None:
-        raise AppError(409, "This passenger has not set a pass key. Use another method or cash.")
+        burn_password_check(body.pass_key)
+        raise generic
     now = datetime.now(timezone.utc)
     if passenger.pass_key_locked_until and passenger.pass_key_locked_until > now:
         raise AppError(429, "Too many failed attempts. Pass key is locked for 15 minutes.")
