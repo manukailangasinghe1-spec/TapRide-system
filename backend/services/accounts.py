@@ -274,6 +274,11 @@ def refresh(user: User) -> tuple[str, datetime]:
     return create_access_token(user.id, user.role, user.token_version)
 
 
+def logout(db: Session, user: User) -> None:
+    user.token_version += 1
+    db.commit()
+
+
 def change_password(db: Session, user: User, current: str, new: str) -> tuple[str, datetime]:
     if not verify_password(current, user.password_hash):
         raise AppError(400, "Your current password is incorrect.")

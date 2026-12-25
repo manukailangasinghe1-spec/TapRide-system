@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { api, getToken, setToken } from '../lib/api';
+import { api, getToken, request, setToken } from '../lib/api';
 import type { LoginResponse, Me } from '../lib/types';
 
 interface AuthStore {
@@ -8,6 +8,7 @@ interface AuthStore {
   checking: boolean;
   signIn: (identifier: string, password: string) => Promise<Me>;
   acceptSession: (response: LoginResponse) => Me;
+  clearSession: () => void;
   signOut: () => void;
   refreshUser: () => Promise<Me | null>;
   /** Checks the saved token once when the app starts. */
@@ -22,9 +23,24 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   user: null,
   checking: Boolean(getToken()),
 
-  signOut: () => {
+  clearSession: () => {
     setToken(null);
     set({ user: null, checking: false });
+  },
+
+  signOut: () => {
+    const token = getToken();
+    get().clearSession();
+    // Best-effort server-side revocation (TAP-141); local state clears immediately even offline.
+    if (token) {
+      void request('/api/v1/auth/logout', {
+        method: 'POST',
+        bearerToken: token,
+        skipUnauthorized: true,
+      }).catch(() => {
+        // Offline or already invalid token — local session is already cleared.
+      });
+    }
   },
 
   acceptSession: (response) => {
@@ -59,7 +75,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     } catch (err) {
       // Keep the token when the server is merely unreachable; drop it when rejected.
       const status = (err as { status?: number }).status;
-      if (status && status >= 400 && status < 500) get().signOut();
+      if (status && status >= 400 && status < 500) get().clearSession();
     } finally {
       set({ checking: false });
     }

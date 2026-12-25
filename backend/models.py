@@ -95,7 +95,7 @@ class User(TimestampMixin, Base):
     must_change_password: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
-    # Incremented on password change/reset and suspension to revoke old JWTs.
+    # Incremented on logout, password change/reset and suspension to revoke old JWTs.
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
