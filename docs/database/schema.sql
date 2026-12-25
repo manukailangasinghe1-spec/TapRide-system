@@ -22,7 +22,8 @@ CREATE TABLE users (
     full_name TEXT NOT NULL, 
     mobile_enc TEXT NOT NULL, 
     mobile_hash VARCHAR(64) NOT NULL, 
-    email TEXT, 
+    email_enc TEXT, 
+    email_hash VARCHAR(64), 
     nic_enc TEXT, 
     nic_hash VARCHAR(64), 
     password_hash TEXT NOT NULL, 
@@ -35,7 +36,7 @@ CREATE TABLE users (
     PRIMARY KEY (id), 
     CONSTRAINT ck_users_role CHECK (role IN ('passenger', 'conductor', 'driver', 'owner', 'admin')), 
     CONSTRAINT ck_users_status CHECK (status IN ('pending_verification', 'active', 'suspended')), 
-    UNIQUE (email), 
+    UNIQUE (email_hash), 
     UNIQUE (mobile_hash), 
     UNIQUE (nic_hash)
 );

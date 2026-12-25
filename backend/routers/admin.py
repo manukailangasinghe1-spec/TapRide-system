@@ -83,7 +83,7 @@ def _owner_payload(db: Session, o: BusOwner) -> dict:
         "status": o.status,
         "review_note": o.review_note,
         "owner_name": u.full_name,
-        "email": u.email,
+        "email": decrypt_pii(u.email_enc),
         "mobile": mask_mobile(decrypt_pii(u.mobile_enc)),
         "nic": mask_nic(decrypt_pii(u.nic_enc)),
         "account_status": u.status,
@@ -410,7 +410,7 @@ def _user_payload(db: Session, u: User) -> dict:
         "id": u.id,
         "role": u.role,
         "full_name": u.full_name,
-        "email": u.email,
+        "email": decrypt_pii(u.email_enc),
         "mobile": mask_mobile(decrypt_pii(u.mobile_enc)),
         "nic": mask_nic(decrypt_pii(u.nic_enc)),
         "status": u.status,
@@ -437,7 +437,9 @@ def list_users(role: str | None = Query(None, pattern="^(passenger|conductor|dri
         stmt = stmt.where(User.status == status)
     if q:
         term = q.strip()
-        conditions = [User.full_name.ilike(f"%{term}%"), User.email.ilike(f"%{term}%")]
+        conditions = [User.full_name.ilike(f"%{term}%")]
+        if "@" in term:
+            conditions.append(User.email_hash == blind_index(term.lower(), "email"))
         for normaliser, purpose, column in ((normalise_mobile, "mobile", User.mobile_hash),
                                             (normalise_nic, "nic", User.nic_hash)):
             try:
