@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from config import get_settings
 from deps import AppError
 from models import Passenger, Topup, User
+from security import decrypt_pii
 from services import notifications, settings_store, wallet as wallet_svc
 from services.wallet import money
 
@@ -105,7 +106,7 @@ def create_topup(db: Session, user: User, passenger: Passenger, amount: int) -> 
             "line_items[0][price_data][product_data][name]": "TapRide wallet top-up",
             "success_url": f"{base}/passenger/topup/return?topup={topup.reference}",
             "cancel_url": f"{base}/passenger/topup/return?topup={topup.reference}&cancelled=1",
-            **({"customer_email": user.email} if user.email else {}),
+            **({"customer_email": customer_email} if (customer_email := decrypt_pii(user.email_enc)) else {}),
         },
     )
     topup.provider_session_id = session["id"]

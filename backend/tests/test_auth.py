@@ -50,10 +50,20 @@ def test_pii_is_encrypted_at_rest(client, db):
     from sqlalchemy import text
 
     register_passenger(client, "0774444444", "199044444444", email="pii@example.com")
-    row = db.execute(text("SELECT mobile_enc, nic_enc, mobile_hash, password_hash FROM users")).one()
+    row = db.execute(text(
+        "SELECT mobile_enc, nic_enc, email_enc, mobile_hash, email_hash, password_hash FROM users"
+    )).one()
     assert "0774444444" not in row.mobile_enc and "774444444" not in row.mobile_enc
     assert "199044444444" not in row.nic_enc
+    assert "pii@example.com" not in row.email_enc
+    assert row.email_enc.startswith("v1:") and len(row.email_hash) == 64
     assert row.password_hash.startswith("$2")  # bcrypt
+    # Email login and duplicate check work via the blind index
+    assert login(client, "PII@example.com")
+    r = client.post("/api/v1/auth/register", json={
+        "full_name": "Dup Email", "mobile": "0774444445", "nic": "199044444445",
+        "email": "pii@example.com", "password": PASSWORD})
+    assert r.status_code == 409
 
 
 def test_login_wrong_password_and_token_claims(client, world):

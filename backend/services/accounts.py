@@ -57,12 +57,12 @@ def _check_password(password: str) -> None:
         raise AppError(422, PASSWORD_RULE)
 
 
-def _assert_unique(db: Session, mobile_hash: str, nic_hash: str | None, email: str | None) -> None:
+def _assert_unique(db: Session, mobile_hash: str, nic_hash: str | None, email_hash: str | None) -> None:
     if db.scalar(select(User.id).where(User.mobile_hash == mobile_hash)):
         raise AppError(409, "An account with this mobile number already exists.")
     if nic_hash and db.scalar(select(User.id).where(User.nic_hash == nic_hash)):
         raise AppError(409, "An account with this NIC number already exists.")
-    if email and db.scalar(select(User.id).where(User.email == email)):
+    if email_hash and db.scalar(select(User.id).where(User.email_hash == email_hash)):
         raise AppError(409, "An account with this email address already exists.")
 
 
@@ -86,7 +86,8 @@ def build_user(
     email_n = _clean_email(email)
     mobile_hash = blind_index(mobile_n, "mobile")
     nic_hash = blind_index(nic_n, "nic") if nic_n else None
-    _assert_unique(db, mobile_hash, nic_hash, email_n)
+    email_hash = blind_index(email_n, "email") if email_n else None
+    _assert_unique(db, mobile_hash, nic_hash, email_hash)
     user = User(
         role=role,
         full_name=_clean_name(full_name),
@@ -94,7 +95,8 @@ def build_user(
         mobile_hash=mobile_hash,
         nic_enc=encrypt_pii(nic_n) if nic_n else None,
         nic_hash=nic_hash,
-        email=email_n,
+        email_enc=encrypt_pii(email_n) if email_n else None,
+        email_hash=email_hash,
         password_hash=hash_password(password),
         status=status,
         must_change_password=must_change_password,
@@ -250,7 +252,7 @@ def login(db: Session, identifier: str, password: str) -> tuple[User, str, datet
     identifier = (identifier or "").strip()
     user: User | None
     if "@" in identifier:
-        user = db.scalar(select(User).where(User.email == identifier.lower()))
+        user = db.scalar(select(User).where(User.email_hash == blind_index(identifier.lower(), "email")))
     else:
         user = find_by_mobile(db, identifier)
     if user is None:
@@ -328,7 +330,7 @@ def profile(db: Session, user: User) -> dict:
         "id": user.id,
         "role": user.role,
         "full_name": user.full_name,
-        "email": user.email,
+        "email": decrypt_pii(user.email_enc),
         "mobile": mask_mobile(decrypt_pii(user.mobile_enc)),
         "nic": mask_nic(decrypt_pii(user.nic_enc)),
         "status": user.status,
