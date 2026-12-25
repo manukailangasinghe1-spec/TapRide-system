@@ -106,6 +106,22 @@ def test_password_change_revokes_old_tokens(client, world):
     login(client, "0760000001", "NewPassw0rd")
 
 
+def test_logout_revokes_old_tokens(client, world):
+    old = world["pax_token"]
+    assert client.get("/api/v1/auth/me", headers=auth(old)).status_code == 200
+    r = client.post("/api/v1/auth/logout", headers=auth(old))
+    assert r.status_code == 200, r.text
+    # Old token is immediately rejected after sign out
+    assert client.get("/api/v1/auth/me", headers=auth(old)).status_code == 401
+    # Calling logout again with the revoked token returns 401
+    assert client.post("/api/v1/auth/logout", headers=auth(old)).status_code == 401
+    # Unauthenticated logout returns 401
+    assert client.post("/api/v1/auth/logout").status_code == 401
+    # Signing in again issues a working token
+    fresh = login(client, "0760000001")
+    assert client.get("/api/v1/auth/me", headers=auth(fresh)).status_code == 200
+
+
 def test_password_reset_with_otp(client, world):
     r = client.post("/api/v1/auth/password/forgot", json={"mobile": "0760000001"})
     assert r.status_code == 200
