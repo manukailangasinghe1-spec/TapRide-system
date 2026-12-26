@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { daysAgoLocal, rs, titleCase, todayLocal } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
+import type { RouteInfo } from '../../lib/types';
+import FleetLocationPanel from '../../components/FleetLocationPanel';
 import { Alert, Card, Field, Input, Loadable, PageHeader, Stat } from '../../components/ui';
 
 interface Oversight {
@@ -23,6 +25,7 @@ export default function AdminOverview() {
   const [from, setFrom] = useState(daysAgoLocal(29));
   const [to, setTo] = useState(todayLocal());
   const state = useApi(() => api.get<Oversight>('/api/v1/admin/oversight', { date_from: from, date_to: to }), [from, to]);
+  const routes = useApi(() => api.get<{ items: RouteInfo[] }>('/api/v1/admin/routes'));
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
@@ -87,6 +90,9 @@ export default function AdminOverview() {
                   ))}
                 </div>
                 <div className="mt-1 flex justify-between text-[10px] text-[#6e7a91]"><span>{o.date_from}</span><span>{o.date_to}</span></div>
+              </Card>
+              <Card title="Live fleet map" subtitle="Live and stale GPS locations across all registered buses.">
+                <FleetLocationPanel endpoint="/api/v1/admin/fleet/locations" routes={routes.data?.items} />
               </Card>
             </>
           );
