@@ -75,6 +75,8 @@ export interface Stage {
   stage_order: number;
   name: string;
   distance_from_origin_km: number | null;
+  latitude?: number | null;
+  longitude?: number | null;
   is_active: boolean;
 }
 
