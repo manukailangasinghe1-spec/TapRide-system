@@ -52,6 +52,41 @@ def _coord_float(val: Decimal | None) -> float | None:
     return float(val) if val is not None else None
 
 
+def bus_location_payload(bus: Bus, *, include_details: bool = True, now: datetime | None = None) -> dict:
+    """Serialize bus GPS telemetry; ``include_details=False`` keeps public payload minimal."""
+    stage = bus.current_stage
+    data = {
+        "bus_id": bus.id,
+        "plate_number": bus.plate_number,
+        "latitude": _coord_float(bus.last_latitude),
+        "longitude": _coord_float(bus.last_longitude),
+        "current_stage_id": bus.current_stage_id,
+        "current_stage_name": stage.name if stage else None,
+        "current_stage_source": bus.current_stage_source,
+        "last_location_at": bus.last_location_at.isoformat() if bus.last_location_at else None,
+        "is_live": is_location_live(bus.last_location_at, now=now),
+    }
+    if include_details:
+        route = bus.route
+        data.update(
+            {
+                "status": bus.status,
+                "route_id": bus.route_id,
+                "route_code": route.route_code if route else None,
+                "route_name": route.name if route else None,
+                "accuracy_m": (
+                    float(bus.last_gps_accuracy_m) if bus.last_gps_accuracy_m is not None else None
+                ),
+                "current_stage_updated_at": (
+                    bus.current_stage_updated_at.isoformat()
+                    if bus.current_stage_updated_at
+                    else None
+                ),
+            }
+        )
+    return data
+
+
 def record_location(
     db: Session,
     actor: User,
