@@ -178,6 +178,8 @@ def route_payload(db: Session, route: Route, *, include_fares: bool = False) -> 
                 "distance_from_origin_km": (
                     float(s.distance_from_origin_km) if s.distance_from_origin_km is not None else None
                 ),
+                "latitude": float(s.latitude) if s.latitude is not None else None,
+                "longitude": float(s.longitude) if s.longitude is not None else None,
                 "is_active": s.is_active,
             }
             for s in sorted(route.stages, key=lambda s: s.stage_order)
