@@ -75,7 +75,27 @@ export interface Stage {
   stage_order: number;
   name: string;
   distance_from_origin_km: number | null;
+  latitude?: number | null;
+  longitude?: number | null;
   is_active: boolean;
+}
+
+export interface BusLocation {
+  bus_id: number;
+  plate_number: string;
+  latitude: number | null;
+  longitude: number | null;
+  current_stage_id: number | null;
+  current_stage_name: string | null;
+  current_stage_source: 'manual' | 'gps' | null;
+  last_location_at: string | null;
+  is_live: boolean;
+  status?: string;
+  route_id?: number | null;
+  route_code?: string | null;
+  route_name?: string | null;
+  accuracy_m?: number | null;
+  current_stage_updated_at?: string | null;
 }
 
 export interface RouteInfo {
