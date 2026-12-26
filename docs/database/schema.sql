@@ -182,9 +182,14 @@ CREATE TABLE route_stages (
     stage_order SMALLINT NOT NULL, 
     name TEXT NOT NULL, 
     distance_from_origin_km NUMERIC(6, 2), 
+    latitude NUMERIC(9, 6), 
+    longitude NUMERIC(9, 6), 
     is_active BOOLEAN DEFAULT true NOT NULL, 
     PRIMARY KEY (id), 
     CONSTRAINT ck_stage_distance CHECK (distance_from_origin_km IS NULL OR distance_from_origin_km >= 0), 
+    CONSTRAINT ck_stage_coords_pair CHECK ((latitude IS NULL) = (longitude IS NULL)), 
+    CONSTRAINT ck_stage_latitude CHECK (latitude IS NULL OR (latitude >= -90 AND latitude <= 90)), 
+    CONSTRAINT ck_stage_longitude CHECK (longitude IS NULL OR (longitude >= -180 AND longitude <= 180)), 
     CONSTRAINT ck_stage_order CHECK (stage_order > 0), 
     FOREIGN KEY(route_id) REFERENCES routes (id) ON DELETE CASCADE, 
     CONSTRAINT uq_route_stage_identity UNIQUE (route_id, id), 
@@ -245,13 +250,23 @@ CREATE TABLE buses (
     status TEXT DEFAULT 'pending' NOT NULL, 
     review_note TEXT, 
     current_stage_id BIGINT, 
+    current_stage_source TEXT, 
     current_stage_updated_at TIMESTAMP WITH TIME ZONE, 
+    last_latitude NUMERIC(9, 6), 
+    last_longitude NUMERIC(9, 6), 
+    last_gps_accuracy_m NUMERIC(8, 2), 
+    last_location_at TIMESTAMP WITH TIME ZONE, 
     static_qr_version INTEGER DEFAULT '1' NOT NULL, 
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
     PRIMARY KEY (id), 
     CONSTRAINT ck_buses_status CHECK (status IN ('pending', 'active', 'inactive', 'suspended', 'rejected')), 
     CONSTRAINT ck_buses_capacity CHECK (seat_capacity > 0), 
+    CONSTRAINT ck_buses_stage_source CHECK (current_stage_source IS NULL OR current_stage_source IN ('manual', 'gps')), 
+    CONSTRAINT ck_buses_coords_pair CHECK ((last_latitude IS NULL) = (last_longitude IS NULL)), 
+    CONSTRAINT ck_buses_latitude CHECK (last_latitude IS NULL OR (last_latitude >= -90 AND last_latitude <= 90)), 
+    CONSTRAINT ck_buses_longitude CHECK (last_longitude IS NULL OR (last_longitude >= -180 AND last_longitude <= 180)), 
+    CONSTRAINT ck_buses_gps_accuracy CHECK (last_gps_accuracy_m IS NULL OR last_gps_accuracy_m > 0), 
     FOREIGN KEY(current_stage_id) REFERENCES route_stages (id) ON DELETE SET NULL, 
     FOREIGN KEY(owner_id) REFERENCES bus_owners (id) ON DELETE CASCADE, 
     FOREIGN KEY(route_id) REFERENCES routes (id) ON DELETE SET NULL, 
@@ -260,6 +275,26 @@ CREATE TABLE buses (
 );
 
 CREATE INDEX idx_buses_owner ON buses (owner_id, status);
+
+CREATE TABLE bus_location_logs (
+    id BIGSERIAL NOT NULL, 
+    bus_id BIGINT NOT NULL, 
+    latitude NUMERIC(9, 6) NOT NULL, 
+    longitude NUMERIC(9, 6) NOT NULL, 
+    accuracy_m NUMERIC(8, 2) NOT NULL, 
+    speed_kmh NUMERIC(6, 2), 
+    heading NUMERIC(5, 2), 
+    recorded_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+    PRIMARY KEY (id), 
+    CONSTRAINT ck_bus_loc_latitude CHECK (latitude >= -90 AND latitude <= 90), 
+    CONSTRAINT ck_bus_loc_longitude CHECK (longitude >= -180 AND longitude <= 180), 
+    CONSTRAINT ck_bus_loc_accuracy CHECK (accuracy_m > 0), 
+    CONSTRAINT ck_bus_loc_speed CHECK (speed_kmh IS NULL OR speed_kmh >= 0), 
+    CONSTRAINT ck_bus_loc_heading CHECK (heading IS NULL OR (heading >= 0 AND heading <= 360)), 
+    FOREIGN KEY(bus_id) REFERENCES buses (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_bus_location_logs_bus_time ON bus_location_logs (bus_id, recorded_at DESC);
 
 CREATE TABLE stage_fares (
     id BIGSERIAL NOT NULL, 

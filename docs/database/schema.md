@@ -36,9 +36,10 @@ the server confirms it.
 | | `wallet_holds` | Maximum-fare hold per journey (`active → captured/released`) | FR-10, FR-12 |
 | | `topups` | Stripe Checkout sessions (`pending → completed/failed/cancelled/expired`). Credited only after a verified webhook or a server-side session lookup | FR-4 |
 | Routes & fares | `routes` | Route code/name/status, optional `max_fare_override` | FR-27 |
-| | `route_stages` | Ordered stages of a route | FR-27 |
+| | `route_stages` | Ordered stages of a route with optional GPS `latitude`/`longitude` | FR-27, GPS |
 | | `stage_fares` | Versioned fare per (entry, exit) stage pair with `effective_from/to`. Journeys use the fare in force at boarding | FR-28 |
-| Fleet | `buses` | Plate, chassis, route, capacity, status, current stage (set by the conductor), static-QR version | FR-8, FR-20, FR-21, FR-32 |
+| Fleet | `buses` | Plate, chassis, route, capacity, status, current stage (`manual`/`gps`), latest GPS telemetry, static-QR version | FR-8, FR-20, FR-21, FR-32, GPS |
+| | `bus_location_logs` | Historical GPS pings per bus for live tracking audits | GPS |
 | | `crew_assignments` | Crew ↔ bus with date range and shift | FR-23 |
 | Journeys | `journeys` | Entry/exit stage, time and method, hold amount, fare charged, status | FR-7 – FR-14 |
 | | `receipts` | Digital receipt number per completed journey | FR-7, FR-34 |
