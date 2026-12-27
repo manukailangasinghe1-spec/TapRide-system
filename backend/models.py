@@ -310,6 +310,17 @@ class RouteStage(Base):
             "distance_from_origin_km IS NULL OR distance_from_origin_km >= 0",
             name="ck_stage_distance",
         ),
+        CheckConstraint(
+            "(latitude IS NULL) = (longitude IS NULL)", name="ck_stage_coords_pair"
+        ),
+        CheckConstraint(
+            "latitude IS NULL OR (latitude >= -90 AND latitude <= 90)",
+            name="ck_stage_latitude",
+        ),
+        CheckConstraint(
+            "longitude IS NULL OR (longitude >= -180 AND longitude <= 180)",
+            name="ck_stage_longitude",
+        ),
         UniqueConstraint("route_id", "stage_order", name="uq_route_stage_order",
                          deferrable=True, initially="DEFERRED"),
         UniqueConstraint("route_id", "name", name="uq_route_stage_name"),
@@ -323,6 +334,8 @@ class RouteStage(Base):
     stage_order: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     distance_from_origin_km: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
 
     route: Mapped[Route] = relationship(back_populates="stages")
@@ -379,6 +392,7 @@ class StageFare(Base):
 
 
 BUS_STATUSES = ("pending", "active", "inactive", "suspended", "rejected")
+STAGE_SOURCES = ("manual", "gps")
 
 
 class Bus(TimestampMixin, Base):
@@ -386,6 +400,25 @@ class Bus(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint(f"status IN {BUS_STATUSES}", name="ck_buses_status"),
         CheckConstraint("seat_capacity > 0", name="ck_buses_capacity"),
+        CheckConstraint(
+            f"current_stage_source IS NULL OR current_stage_source IN {STAGE_SOURCES}",
+            name="ck_buses_stage_source",
+        ),
+        CheckConstraint(
+            "(last_latitude IS NULL) = (last_longitude IS NULL)", name="ck_buses_coords_pair"
+        ),
+        CheckConstraint(
+            "last_latitude IS NULL OR (last_latitude >= -90 AND last_latitude <= 90)",
+            name="ck_buses_latitude",
+        ),
+        CheckConstraint(
+            "last_longitude IS NULL OR (last_longitude >= -180 AND last_longitude <= 180)",
+            name="ck_buses_longitude",
+        ),
+        CheckConstraint(
+            "last_gps_accuracy_m IS NULL OR last_gps_accuracy_m > 0",
+            name="ck_buses_gps_accuracy",
+        ),
         Index("idx_buses_owner", "owner_id", "status"),
     )
 
@@ -399,18 +432,53 @@ class Bus(TimestampMixin, Base):
     seat_capacity: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
     review_note: Mapped[str | None] = mapped_column(Text)
-    # Stage the conductor has marked as the bus's current position. Encoded in
-    # the dynamic Entry/Exit QR codes.
+    # Stage marked as the bus's current position (manual or GPS auto-stage).
+    # Encoded in the dynamic Entry/Exit QR codes.
     current_stage_id: Mapped[int | None] = mapped_column(
         ForeignKey("route_stages.id", ondelete="SET NULL")
     )
+    current_stage_source: Mapped[str | None] = mapped_column(Text)
     current_stage_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Latest GPS telemetry for live tracking (independent of auto-stage threshold).
+    last_latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    last_longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    last_gps_accuracy_m: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    last_location_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Incremented to invalidate previously printed static QR codes (FR-32).
     static_qr_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
 
     owner: Mapped[BusOwner] = relationship(back_populates="buses")
     route: Mapped[Route | None] = relationship()
     current_stage: Mapped[RouteStage | None] = relationship()
+
+
+class BusLocationLog(Base):
+    """Historical GPS pings sent by a conductor's device for live tracking audits."""
+
+    __tablename__ = "bus_location_logs"
+    __table_args__ = (
+        CheckConstraint("latitude >= -90 AND latitude <= 90", name="ck_bus_loc_latitude"),
+        CheckConstraint("longitude >= -180 AND longitude <= 180", name="ck_bus_loc_longitude"),
+        CheckConstraint("accuracy_m > 0", name="ck_bus_loc_accuracy"),
+        CheckConstraint("speed_kmh IS NULL OR speed_kmh >= 0", name="ck_bus_loc_speed"),
+        CheckConstraint(
+            "heading IS NULL OR (heading >= 0 AND heading <= 360)", name="ck_bus_loc_heading"
+        ),
+        Index("idx_bus_location_logs_bus_time", "bus_id", text("recorded_at DESC")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    bus_id: Mapped[int] = mapped_column(
+        ForeignKey("buses.id", ondelete="CASCADE"), nullable=False
+    )
+    latitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
+    longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
+    accuracy_m: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
+    speed_kmh: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    heading: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class CrewMember(Base):
