@@ -262,15 +262,23 @@ def update_route(route_id: int, body: RouteUpdate, admin: User = Depends(current
     return fares.route_payload(db, route, include_fares=True)
 
 
+def _validate_stage_coords(latitude: float | None, longitude: float | None) -> None:
+    if (latitude is None) != (longitude is None):
+        raise AppError(422, "Provide both latitude and longitude, or leave both empty.")
+
+
 class StageBody(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     distance_from_origin_km: float | None = Field(default=None, ge=0, le=2000)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
     position: int | None = Field(default=None, ge=1, description="1-based; default appends")
 
 
 @router.post("/routes/{route_id}/stages", status_code=201)
 def add_stage(route_id: int, body: StageBody, admin: User = Depends(current_admin),
               db: Session = Depends(db_session)) -> dict:
+    _validate_stage_coords(body.latitude, body.longitude)
     route = fares.get_route(db, route_id)
     stages = sorted(route.stages, key=lambda s: s.stage_order)
     position = min(body.position or len(stages) + 1, len(stages) + 1)
@@ -281,7 +289,8 @@ def add_stage(route_id: int, body: StageBody, admin: User = Depends(current_admi
         if s.stage_order >= position:
             s.stage_order += 1
     stage = RouteStage(route_id=route.id, name=name, stage_order=position,
-                       distance_from_origin_km=body.distance_from_origin_km)
+                       distance_from_origin_km=body.distance_from_origin_km,
+                       latitude=body.latitude, longitude=body.longitude)
     db.add(stage)
     db.flush()
     audit.record(db, admin, "route.stage_added", "route_stage", stage.id, category="route",
@@ -294,6 +303,8 @@ def add_stage(route_id: int, body: StageBody, admin: User = Depends(current_admi
 class StageUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     distance_from_origin_km: float | None = Field(default=None, ge=0, le=2000)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
     is_active: bool | None = None
 
 
@@ -302,13 +313,29 @@ def update_stage(route_id: int, stage_id: int, body: StageUpdate, admin: User = 
                  db: Session = Depends(db_session)) -> dict:
     route = fares.get_route(db, route_id)
     stage = fares.stage_on_route(db, route.id, stage_id, active_only=False)
-    before = {"name": stage.name, "is_active": stage.is_active}
+    before = {
+        "name": stage.name,
+        "is_active": stage.is_active,
+        "latitude": float(stage.latitude) if stage.latitude is not None else None,
+        "longitude": float(stage.longitude) if stage.longitude is not None else None,
+    }
     if body.name is not None:
         stage.name = body.name.strip()
     if body.distance_from_origin_km is not None:
         stage.distance_from_origin_km = body.distance_from_origin_km
     if body.is_active is not None:
         stage.is_active = body.is_active
+    fields = body.model_fields_set
+    if "latitude" in fields or "longitude" in fields:
+        new_lat = body.latitude if "latitude" in fields else (
+            float(stage.latitude) if stage.latitude is not None else None
+        )
+        new_lon = body.longitude if "longitude" in fields else (
+            float(stage.longitude) if stage.longitude is not None else None
+        )
+        _validate_stage_coords(new_lat, new_lon)
+        stage.latitude = new_lat
+        stage.longitude = new_lon
     try:
         db.flush()
     except IntegrityError as exc:
@@ -316,7 +343,12 @@ def update_stage(route_id: int, stage_id: int, body: StageUpdate, admin: User = 
         raise AppError(409, "This route already has a stage with that name.") from exc
     audit.record(db, admin, "route.stage_updated", "route_stage", stage.id, category="route",
                  details=f"{route.route_code}: stage '{stage.name}' updated", before=before,
-                 after={"name": stage.name, "is_active": stage.is_active})
+                 after={
+                     "name": stage.name,
+                     "is_active": stage.is_active,
+                     "latitude": float(stage.latitude) if stage.latitude is not None else None,
+                     "longitude": float(stage.longitude) if stage.longitude is not None else None,
+                 })
     db.commit()
     db.refresh(route)
     return fares.route_payload(db, route, include_fares=True)

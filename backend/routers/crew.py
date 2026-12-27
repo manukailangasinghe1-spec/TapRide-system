@@ -15,7 +15,7 @@ from deps import AppError, CrewCtx, current_conductor, current_driver, db_sessio
 from models import CashTicket, CrewAssignment, Journey, Passenger, User
 from routers.common import dispatch_queued_emails, email_watermark
 from security import blind_index, normalise_nic, verify_password
-from services import fares, journeys as journey_svc, qr, reports, wallet as wallet_svc
+from services import audit, fares, gps, journeys as journey_svc, qr, reports, wallet as wallet_svc
 
 router = APIRouter(prefix="/api/v1", tags=["crew"])
 
@@ -41,8 +41,22 @@ def _bus_info(db: Session, bus) -> dict:
         else:
             conductor = entry
     return {
-        "bus": {"id": bus.id, "plate_number": bus.plate_number, "seat_capacity": bus.seat_capacity,
-                "current_stage_id": bus.current_stage_id},
+        "bus": {
+            "id": bus.id,
+            "plate_number": bus.plate_number,
+            "seat_capacity": bus.seat_capacity,
+            "current_stage_id": bus.current_stage_id,
+            "current_stage_source": bus.current_stage_source,
+            "current_stage_updated_at": (
+                bus.current_stage_updated_at.isoformat() if bus.current_stage_updated_at else None
+            ),
+            "last_latitude": float(bus.last_latitude) if bus.last_latitude is not None else None,
+            "last_longitude": float(bus.last_longitude) if bus.last_longitude is not None else None,
+            "last_gps_accuracy_m": (
+                float(bus.last_gps_accuracy_m) if bus.last_gps_accuracy_m is not None else None
+            ),
+            "last_location_at": bus.last_location_at.isoformat() if bus.last_location_at else None,
+        },
         "route": fares.route_payload(db, route) if route else None,
         "driver": driver,
         "conductor": conductor,
@@ -87,10 +101,38 @@ def set_current_stage(body: StageBody, ctx: CrewCtx = Depends(current_conductor)
     """Mark the stage the bus is at; encoded in the dynamic Entry/Exit QR codes."""
     bus = journey_svc.conductor_bus(db, ctx.crew)
     stage = fares.stage_on_route(db, bus.route_id, body.stage_id)
+    prev_id = bus.current_stage_id
     bus.current_stage_id = stage.id
+    bus.current_stage_source = "manual"
     bus.current_stage_updated_at = datetime.now(timezone.utc)
+    audit.record(
+        db, ctx.user, "bus.stage_manual_updated", "bus", bus.id, category="route",
+        details=f"{bus.plate_number}: stage set manually to '{stage.name}'",
+        before={"current_stage_id": prev_id},
+        after={"current_stage_id": stage.id, "name": stage.name, "source": "manual"},
+    )
     db.commit()
-    return {"current_stage_id": stage.id, "name": stage.name}
+    return {"current_stage_id": stage.id, "name": stage.name, "current_stage_source": "manual"}
+
+
+class LocationBody(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    accuracy_m: float = Field(gt=0, le=50000)
+    speed_kmh: float | None = Field(default=None, ge=0, le=300)
+    heading: float | None = Field(default=None, ge=0, le=360)
+
+
+@router.post("/conductor/location", tags=["conductor"])
+def report_location(body: LocationBody, ctx: CrewCtx = Depends(current_conductor),
+                    db: Session = Depends(db_session)) -> dict:
+    """Report the conductor device GPS position for live tracking and auto-stage updates."""
+    bus = journey_svc.conductor_bus(db, ctx.crew)
+    return gps.record_location(
+        db, ctx.user, bus,
+        latitude=body.latitude, longitude=body.longitude, accuracy_m=body.accuracy_m,
+        speed_kmh=body.speed_kmh, heading=body.heading,
+    )
 
 
 @router.get("/conductor/bus-qr/{kind}", tags=["conductor"])
