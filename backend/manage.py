@@ -67,15 +67,28 @@ SAMPLE_ROUTES = [
     {
         "code": "NCP-01", "name": "Anuradhapura - Polonnaruwa", "origin": "Anuradhapura",
         "destination": "Polonnaruwa", "km": 101,
-        "stages": [("Anuradhapura New Bus Stand", 0), ("Mihintale Junction", 12), ("Thirappane", 24),
-                   ("Maradankadawala", 33), ("Habarana", 59), ("Minneriya", 75), ("Giritale", 85),
-                   ("Kaduruwela (Polonnaruwa)", 101)],
+        "stages": [
+            ("Anuradhapura New Bus Stand", 0, 8.3350, 80.4109),
+            ("Mihintale Junction", 12, 8.3526, 80.5063),
+            ("Thirappane", 24, 8.1981, 80.5204),
+            ("Maradankadawala", 33, 8.1333, 80.5667),
+            ("Habarana", 59, 8.0362, 80.7456),
+            ("Minneriya", 75, 8.0398, 80.8961),
+            ("Giritale", 85, 8.0056, 80.9351),
+            ("Kaduruwela (Polonnaruwa)", 101, 7.9403, 81.0188),
+        ],
     },
     {
         "code": "NCP-02", "name": "Anuradhapura - Dambulla", "origin": "Anuradhapura",
         "destination": "Dambulla", "km": 66,
-        "stages": [("Anuradhapura New Bus Stand", 0), ("Thirappane", 24), ("Maradankadawala", 33),
-                   ("Kekirawa", 43), ("Galewela Junction", 55), ("Dambulla", 66)],
+        "stages": [
+            ("Anuradhapura New Bus Stand", 0, 8.3350, 80.4109),
+            ("Thirappane", 24, 8.1981, 80.5204),
+            ("Maradankadawala", 33, 8.1333, 80.5667),
+            ("Kekirawa", 43, 8.0395, 80.5941),
+            ("Galewela Junction", 55, 7.7654, 80.5739),
+            ("Dambulla", 66, 7.8742, 80.6511),
+        ],
     },
 ]
 
@@ -107,8 +120,11 @@ def seed(args: argparse.Namespace) -> None:
             db.add(route)
             db.flush()
             stages = []
-            for order, (name, km) in enumerate(spec["stages"], start=1):
-                stage = RouteStage(route_id=route.id, stage_order=order, name=name, distance_from_origin_km=km)
+            for order, (name, km, lat, lon) in enumerate(spec["stages"], start=1):
+                stage = RouteStage(
+                    route_id=route.id, stage_order=order, name=name,
+                    distance_from_origin_km=km, latitude=lat, longitude=lon,
+                )
                 db.add(stage)
                 stages.append((stage, km))
             db.flush()

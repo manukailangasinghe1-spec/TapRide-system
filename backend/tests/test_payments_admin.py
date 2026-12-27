@@ -127,9 +127,10 @@ def test_email_status_without_brevo_and_on_failure(client, world, db, monkeypatc
 
     from config import get_settings
     from models import EmailNotification, User
+    from security import blind_index
     from services import notifications
 
-    user = db.scalar(select(User).where(User.email == "nimal@example.com"))
+    user = db.scalar(select(User).where(User.email_hash == blind_index("nimal@example.com", "email")))
     note = notifications.queue_email(db, user, "test", "Hello", "<p>x</p>")
     db.commit()
     assert notifications.deliver(note.id) == "not_configured"

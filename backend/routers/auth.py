@@ -117,6 +117,13 @@ def refresh(user: User = Depends(current_user), db: Session = Depends(db_session
     return _session(db, user, token, expires)
 
 
+@router.post("/logout")
+def logout(user: User = Depends(current_user), db: Session = Depends(db_session)) -> dict:
+    """Revoke existing JWTs for the signed-in user (TAP-141)."""
+    accounts.logout(db, user)
+    return {"message": "Signed out."}
+
+
 @router.post("/password/forgot")
 def forgot_password(body: MobileOnly, db: Session = Depends(db_session)) -> dict:
     code = accounts.start_password_reset(db, body.mobile)

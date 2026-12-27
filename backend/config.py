@@ -99,6 +99,13 @@ class Settings(BaseSettings):
     # --- Settlement payouts (TAP-98) ----------------------------------------
     payout_webhook_secret: SecretStr | None = None
 
+    # --- GPS tracking & auto-stage update (Task 06) -------------------------
+    gps_stage_radius_m: float = 150.0
+    gps_max_accuracy_m: float = 50.0
+    gps_stale_seconds: int = 60
+    gps_override_cooldown_seconds: int = 120
+    gps_min_ping_interval_seconds: int = 5
+
     # --- Background maintenance ---------------------------------------------
     maintenance_interval_seconds: int = 600
 

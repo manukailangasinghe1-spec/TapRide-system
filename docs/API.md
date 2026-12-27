@@ -79,6 +79,7 @@ authoritative reference for request and response bodies.
 | PUT | `/api/v1/conductor/current-stage` | Mark the stage the bus is at; encoded in the dynamic Entry/Exit QR codes. |
 | GET | `/api/v1/conductor/dashboard` | Conductor Dashboard |
 | GET | `/api/v1/conductor/fare` | Lookup Fare |
+| POST | `/api/v1/conductor/location` | Report conductor GPS coordinates for live tracking and Haversine auto-stage updates (Task 06). |
 | GET | `/api/v1/conductor/open-journeys` | Open Journeys |
 | GET | `/api/v1/driver/dashboard` | Driver: view assigned bus and trip information. |
 
@@ -99,6 +100,7 @@ authoritative reference for request and response bodies.
 | GET | `/api/v1/owner/dashboard/active-buses` | Dashboard Active Buses |
 | GET | `/api/v1/owner/dashboard/revenue` | Dashboard Revenue |
 | GET | `/api/v1/owner/dashboard/summary` | Dashboard Summary |
+| GET | `/api/v1/owner/fleet/locations` | Live GPS positions strictly scoped to the owner's fleet (Task 07). |
 | GET | `/api/v1/owner/reports/settlement` | FR-25: weekly/monthly settlement summary per bus. |
 | GET | `/api/v1/owner/reports/transactions` | FR-24: journeys, fares, open journeys and cash tickets (web table + CSV). |
 | GET | `/api/v1/owner/routes` | Routes For Registration |
@@ -112,6 +114,7 @@ authoritative reference for request and response bodies.
 | POST | `/api/v1/admin/buses/{bus_id}/review` | Review Bus |
 | GET | `/api/v1/admin/exceptions` | List Exceptions |
 | POST | `/api/v1/admin/exceptions/{case_id}/resolve` | Resolve Exception |
+| GET | `/api/v1/admin/fleet/locations` | Live GPS positions across all fleets, filterable by `route_id` and `live_only` (Task 07). |
 | GET | `/api/v1/admin/notifications` | List Notifications |
 | POST | `/api/v1/admin/notifications/{notification_id}/retry` | Retry Notification |
 | GET | `/api/v1/admin/oversight` | Oversight |
@@ -143,6 +146,7 @@ authoritative reference for request and response bodies.
 | --- | --- | --- |
 | GET | `/api/v1/routes` | Objective 11: route and stage-based fare transparency for passengers. |
 | GET | `/api/v1/routes/{route_id}` | Public Route |
+| GET | `/api/v1/routes/{route_id}/live-buses` | Non-sensitive live GPS positions for active buses on a route (Task 07). |
 | POST | `/api/v1/webhooks/payout-status` | TAP-98: payout gateway status callback, authenticated with a shared secret. |
 
 ### Webhooks (not shown in `/docs`)
