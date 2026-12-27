@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from deps import AppError, OwnerCtx, approved_owner, current_owner, db_session
 from models import Bus, CrewAssignment, CrewMember, Journey, Route
 from security import decrypt_pii, generate_temporary_password, hash_password, mask_mobile
-from services import accounts, audit, fares, qr, reports
+from services import accounts, audit, fares, gps, qr, reports
 
 router = APIRouter(prefix="/api/v1/owner", tags=["owner"])
 
@@ -79,6 +79,13 @@ def list_buses(ctx: OwnerCtx = Depends(current_owner), db: Session = Depends(db_
     """FR-21: fleet view with status and assignment details."""
     buses = db.scalars(select(Bus).where(Bus.owner_id == ctx.owner.id).order_by(Bus.plate_number)).all()
     return {"items": [_bus_payload(db, b) for b in buses]}
+
+
+@router.get("/fleet/locations")
+def fleet_locations(ctx: OwnerCtx = Depends(current_owner), db: Session = Depends(db_session)) -> dict:
+    """Live GPS locations strictly scoped to the signed-in owner's fleet (Task 07)."""
+    buses = db.scalars(select(Bus).where(Bus.owner_id == ctx.owner.id).order_by(Bus.plate_number)).all()
+    return {"items": [gps.bus_location_payload(b, include_details=True) for b in buses]}
 
 
 class BusBody(BaseModel):

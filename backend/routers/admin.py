@@ -38,6 +38,7 @@ from security import (
 from services import (
     audit,
     fares,
+    gps,
     journeys as journey_svc,
     notifications,
     reports,
@@ -159,6 +160,23 @@ def list_buses(status: str | None = None, admin: User = Depends(current_admin),
     if status:
         stmt = stmt.where(Bus.status == status)
     return {"items": [_bus_admin_payload(b) for b in db.scalars(stmt).all()]}
+
+
+@router.get("/fleet/locations")
+def admin_fleet_locations(
+    route_id: int | None = None,
+    live_only: bool = False,
+    admin: User = Depends(current_admin),
+    db: Session = Depends(db_session),
+) -> dict:
+    """Live GPS locations across all buses, filterable by route and live state (Task 07)."""
+    stmt = select(Bus).order_by(Bus.plate_number)
+    if route_id is not None:
+        stmt = stmt.where(Bus.route_id == route_id)
+    items = [gps.bus_location_payload(b, include_details=True) for b in db.scalars(stmt).all()]
+    if live_only:
+        items = [item for item in items if item["is_live"]]
+    return {"items": items}
 
 
 @router.post("/buses/{bus_id}/review")
