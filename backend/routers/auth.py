@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from deps import current_user, db_session
 from models import User
 from routers.common import dispatch_queued_emails, email_watermark
+from security import decrypt_pii
 from services import accounts
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -108,9 +110,27 @@ def resend_otp(body: MobileOnly, background: BackgroundTasks,
 
 
 @router.post("/login")
-def login(body: LoginBody, db: Session = Depends(db_session)) -> dict:
-    """Sign in with mobile number (or email) and password; returns a JWT (FR-2)."""
-    user, token, expires = accounts.login(db, body.identifier, body.password)
+def login(body: LoginBody, background: BackgroundTasks, db: Session = Depends(db_session)):
+    """Sign in with mobile number (or email) and password; returns a JWT (FR-2).
+
+    If credentials match a ``pending_verification`` account, sends/resumes the
+    email OTP flow and returns HTTP 403 with ``code="verification_required"``.
+    """
+    mark = email_watermark(db)
+    try:
+        user, token, expires = accounts.login(db, body.identifier, body.password)
+    except accounts.VerificationRequiredError as exc:
+        dispatch_queued_emails(db, background, mark)
+        payload = {
+            "detail": str(exc),
+            "code": "verification_required",
+            "mobile": decrypt_pii(exc.user.mobile_enc),
+            "email": decrypt_pii(exc.user.email_enc),
+            "otp_sent": exc.otp_code is not None,
+        }
+        if exc.otp_code:
+            payload.update(accounts.otp_response(exc.otp_code))
+        return JSONResponse(status_code=403, content=payload)
     return _session(db, user, token, expires)
 
 
