@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 from conftest import auth, bus_qr, wallet_state
+from routers.crew import PASS_KEY_FAILED
 
 
 def _entry(client, world, stage_idx=0, conductor="conductor_token"):
@@ -195,13 +196,24 @@ def test_nic_pass_key_fallback_and_lockout(client, world):
                         json={"action": "exit", "nic": "199512345678", "pass_key": "0000",
                               "stage_id": world["stages"][1].id})
         assert r.status_code == 400  # a 401 would sign the conductor out
-        assert r.json()["detail"] == "NIC or pass key is incorrect."
+        assert r.json()["detail"] == PASS_KEY_FAILED
     # The wrong keys must not end the conductor's own session.
     assert client.get("/api/v1/conductor/dashboard", headers=auth(world["conductor_token"])).status_code == 200
     r = client.post("/api/v1/conductor/assist/pass-key", headers=auth(world["conductor_token"]),
                     json={"action": "exit", "nic": "199512345678", "pass_key": "4821",
                           "stage_id": world["stages"][1].id})
     assert r.status_code == 429
+
+
+def test_pass_key_reply_does_not_show_if_nic_is_registered(client, world):
+    bus_qr(client, world["conductor_token"], world["stages"][0].id, "entry")
+    def attempt(nic):
+        return client.post("/api/v1/conductor/assist/pass-key", headers=auth(world["conductor_token"]),
+                           json={"action": "entry", "nic": nic, "pass_key": "4821"})
+    unknown = attempt("200001234567")       # no account with this NIC
+    no_key = attempt("199512345678")        # registered passenger, no pass key set yet
+    assert unknown.status_code == no_key.status_code == 400
+    assert unknown.json() == no_key.json() == {"detail": PASS_KEY_FAILED}
 
 
 def test_cash_ticket_idempotent(client, world):
