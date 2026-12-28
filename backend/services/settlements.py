@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from deps import AppError
 from models import BusOwner, Settlement, User
-from services import audit
+from services import audit, bank_details
 from services.wallet import money
 
 PLATFORM_COMMISSION_RATE = 0.05  # 5% platform commission (TAP-98)
@@ -36,15 +36,16 @@ def _period(value: str) -> str:
 
 
 def disburse_settlement(db: Session, actor: User, owner_id: int, gross_amount: float,
-                        bank_account: str, period_month: str) -> dict:
+                        period_month: str) -> dict:
     owner = db.get(BusOwner, owner_id)
     if owner is None or owner.status != "approved":
         raise AppError(404, "Approved bus owner not found.")
     if gross_amount <= 0:
         raise AppError(422, "gross_amount must be positive.")
-    bank_account = (bank_account or "").strip()
-    if not bank_account:
-        raise AppError(422, "bank_account is required.")
+    if not bank_details.is_configured(owner):
+        raise AppError(409, "This owner has not added bank details yet.")
+    # Masked snapshot only: the full account number stays encrypted on the owner record.
+    bank_account = bank_details.snapshot(owner)
     period = _period(period_month)
 
     gross = money(gross_amount)

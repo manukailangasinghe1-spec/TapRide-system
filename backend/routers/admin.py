@@ -690,14 +690,13 @@ def retry_notification(notification_id: int, admin: User = Depends(current_admin
 class DisburseBody(BaseModel):
     owner_id: int
     gross_amount: float = Field(gt=0)
-    bank_account: str = Field(min_length=4, max_length=40)
     period_month: str = Field(pattern=r"^\d{4}-\d{2}$")
 
 
 @router.post("/settlements/disburse", status_code=201)
 def disburse(body: DisburseBody, admin: User = Depends(current_admin), db: Session = Depends(db_session)) -> dict:
     return settlements.disburse_settlement(db, admin, body.owner_id, body.gross_amount,
-                                           body.bank_account, body.period_month)
+                                           body.period_month)
 
 
 @router.get("/settlements/tax-report")
