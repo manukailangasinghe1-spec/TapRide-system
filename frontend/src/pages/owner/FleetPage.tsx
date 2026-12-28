@@ -4,7 +4,8 @@ import { api, errorText, fetchSvgDataUrl } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { dateOnly } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
-import { Alert, Button, Card, Field, Input, Loadable, Modal, PageHeader, Select, StatusBadge, Table, Td } from '../../components/ui';
+import FleetLocationPanel from '../../components/FleetLocationPanel';
+import { Alert, Button, Card, Field, Input, Loadable, Modal, PageHeader, Select, StatusBadge, Table, Tabs, Td } from '../../components/ui';
 
 export interface OwnerBus {
   id: number;
@@ -28,6 +29,7 @@ export default function FleetPage() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<OwnerBus | null>(null);
   const [qrBus, setQrBus] = useState<OwnerBus | null>(null);
+  const [view, setView] = useState<'list' | 'map'>('list');
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
@@ -38,6 +40,10 @@ export default function FleetPage() {
       />
       {!approved && <Alert tone="warning">Your operator account must be approved by an administrator before you can register buses.</Alert>}
       <Card>
+        <Tabs value={view} onChange={setView} options={[{ value: 'list', label: 'Bus list' }, { value: 'map', label: 'Live map' }]} />
+        {view === 'map' ? (
+          <FleetLocationPanel endpoint="/api/v1/owner/fleet/locations" />
+        ) : (
         <Loadable state={buses}>
           {(d) => (
             <Table head={['Plate', 'Route', 'Seats', 'Status', 'Crew', '']} empty={!d.items.length}>
@@ -61,6 +67,7 @@ export default function FleetPage() {
             </Table>
           )}
         </Loadable>
+        )}
       </Card>
       {adding && <BusForm routes={routes.data?.items ?? []} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); buses.reload(); }} />}
       {editing && <BusForm bus={editing} routes={routes.data?.items ?? []} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); buses.reload(); }} />}

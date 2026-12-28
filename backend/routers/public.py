@@ -13,7 +13,7 @@ from config import get_settings
 from deps import AppError, db_session
 from models import Route
 from routers.common import dispatch_queued_emails, email_watermark
-from services import fares, payments, settlements
+from services import fares, gps, payments, settlements
 
 router = APIRouter(prefix="/api/v1", tags=["public"])
 
@@ -31,6 +31,26 @@ def public_route(route_id: int, db: Session = Depends(db_session)) -> dict:
     data = fares.route_payload(db, route, include_fares=True)
     data["stages"] = [s for s in data["stages"] if s["is_active"]]
     return data
+
+
+@router.get("/routes/{route_id}/live-buses")
+def public_route_live_buses(route_id: int, db: Session = Depends(db_session)) -> dict:
+    """Return non-sensitive live GPS positions for active buses on a route (Task 07)."""
+    from models import Bus
+
+    route = fares.get_route(db, route_id, active_only=True)
+    buses = db.scalars(
+        select(Bus)
+        .where(
+            Bus.route_id == route.id,
+            Bus.status == "active",
+            Bus.last_latitude.is_not(None),
+            Bus.last_longitude.is_not(None),
+        )
+        .order_by(Bus.plate_number)
+    ).all()
+    items = [gps.bus_location_payload(b, include_details=False) for b in buses]
+    return {"route_id": route.id, "items": items}
 
 
 @router.post("/payments/stripe/webhook", include_in_schema=False)

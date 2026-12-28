@@ -1,25 +1,51 @@
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { rs } from '../lib/format';
-import { useApi } from '../lib/hooks';
-import { ROLE_HOME, type RouteInfo } from '../lib/types';
+import { useApi, useOnline } from '../lib/hooks';
+import { ROLE_HOME, type BusLocation, type RouteInfo } from '../lib/types';
 import ConnectionBanner from '../components/ConnectionBanner';
-import { Card, Empty, Field, Loadable, PageHeader, Select } from '../components/ui';
+import { Badge, Card, Empty, Field, Loadable, PageHeader, Select, Spinner } from '../components/ui';
 
-/** Fare transparency: published routes, stages and current stage-to-stage fares. */
+const LiveBusMap = lazy(() => import('../components/LiveBusMap'));
+
+/** Fare transparency & live bus map: published routes, stages, fares and active buses. */
 export default function PublicRoutesPage() {
   const { user } = useAuth();
+  const online = useOnline();
   const routes = useApi(() => api.get<{ items: RouteInfo[] }>('/api/v1/routes'));
   const [routeId, setRouteId] = useState<number | ''>('');
   const current = routeId || routes.data?.items[0]?.id || null;
   const detail = useApi(() => (current ? api.get<RouteInfo>(`/api/v1/routes/${current}`) : Promise.resolve(null as unknown as RouteInfo)), [current]);
+  const [buses, setBuses] = useState<BusLocation[]>([]);
+  const [showMap, setShowMap] = useState(false);
   const [from, setFrom] = useState<number | ''>('');
   const [to, setTo] = useState<number | ''>('');
 
   const stages = (detail.data?.stages ?? []).filter((s) => s.is_active).sort((a, b) => a.stage_order - b.stage_order);
   const fare = detail.data?.fares?.find((f) => f.entry_stage_id === from && f.exit_stage_id === to)?.fare;
+
+  useEffect(() => {
+    if (!current || !showMap || !online) return undefined;
+    let active = true;
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      api.get<{ items: BusLocation[] }>(`/api/v1/routes/${current}/live-buses`)
+        .then((r) => active && setBuses(r.items))
+        .catch(() => {
+          // keep last known markers cleanly on transient error
+        });
+    };
+    load();
+    const id = window.setInterval(load, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, [current, showMap, online]);
+
+  const liveCount = buses.filter((b) => b.is_live).length;
 
   return (
     <div className="min-h-screen bg-[#f5f8fd]">
@@ -38,7 +64,7 @@ export default function PublicRoutesPage() {
               <Card>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Field label="Route">
-                    <Select value={current ?? ''} onChange={(e) => { setRouteId(Number(e.target.value)); setFrom(''); setTo(''); }}>
+                    <Select value={current ?? ''} onChange={(e) => { setRouteId(Number(e.target.value)); setFrom(''); setTo(''); setBuses([]); }}>
                       {d.items.map((r) => <option key={r.id} value={r.id}>{r.route_code} · {r.name}</option>)}
                     </Select>
                   </Field>
@@ -60,11 +86,43 @@ export default function PublicRoutesPage() {
                 )}
               </Card>
               {detail.data && (
-                <Card title={`${detail.data.route_code} · ${detail.data.name}`} subtitle={`Maximum fare held when boarding: ${rs(detail.data.max_fare, false)}`}>
-                  <ol className="flex flex-wrap gap-2 text-xs">
-                    {stages.map((s) => <li key={s.id} className="rounded-full bg-[#eef2f8] px-2.5 py-1 font-bold">{s.stage_order}. {s.name}{s.distance_from_origin_km !== null && ` · ${s.distance_from_origin_km} km`}</li>)}
-                  </ol>
-                </Card>
+                <>
+                  <Card title={`${detail.data.route_code} · ${detail.data.name}`} subtitle={`Maximum fare held when boarding: ${rs(detail.data.max_fare, false)}`}>
+                    <ol className="flex flex-wrap gap-2 text-xs">
+                      {stages.map((s) => <li key={s.id} className="rounded-full bg-[#eef2f8] px-2.5 py-1 font-bold">{s.stage_order}. {s.name}{s.distance_from_origin_km !== null && ` · ${s.distance_from_origin_km} km`}</li>)}
+                    </ol>
+                  </Card>
+                  <Card
+                    title="Live buses on this route"
+                    subtitle="Updates every 15 seconds while this page is open."
+                    actions={
+                      <button
+                        type="button"
+                        onClick={() => setShowMap((v) => !v)}
+                        className="rounded-lg border border-[#d9e1ee] px-3 py-1.5 text-xs font-bold text-[#2156e8] hover:bg-[#eef3ff]"
+                      >
+                        {showMap ? 'Hide map' : 'Show live map'}
+                      </button>
+                    }
+                  >
+                    {!showMap ? (
+                      <p className="text-xs text-[#6e7a91]">Tap &ldquo;Show live map&rdquo; to load the interactive route map and track active buses.</p>
+                    ) : !online ? (
+                      <p className="text-xs text-[#b45309]">Offline — live bus updates are paused until your connection returns.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <Badge color="green">{liveCount} live</Badge>
+                          <Badge color="slate">{buses.length - liveCount} stale</Badge>
+                          {buses.length === 0 && <span className="text-[#6e7a91]">No buses are currently sharing GPS on this route.</span>}
+                        </div>
+                        <Suspense fallback={<Spinner />}>
+                          <LiveBusMap key={current ?? 'none'} stages={stages} buses={buses} />
+                        </Suspense>
+                      </div>
+                    )}
+                  </Card>
+                </>
               )}
             </>
           )}

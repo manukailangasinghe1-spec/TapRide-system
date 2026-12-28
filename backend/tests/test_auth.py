@@ -50,10 +50,20 @@ def test_pii_is_encrypted_at_rest(client, db):
     from sqlalchemy import text
 
     register_passenger(client, "0774444444", "199044444444", email="pii@example.com")
-    row = db.execute(text("SELECT mobile_enc, nic_enc, mobile_hash, password_hash FROM users")).one()
+    row = db.execute(text(
+        "SELECT mobile_enc, nic_enc, email_enc, mobile_hash, email_hash, password_hash FROM users"
+    )).one()
     assert "0774444444" not in row.mobile_enc and "774444444" not in row.mobile_enc
     assert "199044444444" not in row.nic_enc
+    assert "pii@example.com" not in row.email_enc
+    assert row.email_enc.startswith("v1:") and len(row.email_hash) == 64
     assert row.password_hash.startswith("$2")  # bcrypt
+    # Email login and duplicate check work via the blind index
+    assert login(client, "PII@example.com")
+    r = client.post("/api/v1/auth/register", json={
+        "full_name": "Dup Email", "mobile": "0774444445", "nic": "199044444445",
+        "email": "pii@example.com", "password": PASSWORD})
+    assert r.status_code == 409
 
 
 def test_login_wrong_password_and_token_claims(client, world):
@@ -106,6 +116,22 @@ def test_password_change_revokes_old_tokens(client, world):
     login(client, "0760000001", "NewPassw0rd")
 
 
+def test_logout_revokes_old_tokens(client, world):
+    old = world["pax_token"]
+    assert client.get("/api/v1/auth/me", headers=auth(old)).status_code == 200
+    r = client.post("/api/v1/auth/logout", headers=auth(old))
+    assert r.status_code == 200, r.text
+    # Old token is immediately rejected after sign out
+    assert client.get("/api/v1/auth/me", headers=auth(old)).status_code == 401
+    # Calling logout again with the revoked token returns 401
+    assert client.post("/api/v1/auth/logout", headers=auth(old)).status_code == 401
+    # Unauthenticated logout returns 401
+    assert client.post("/api/v1/auth/logout").status_code == 401
+    # Signing in again issues a working token
+    fresh = login(client, "0760000001")
+    assert client.get("/api/v1/auth/me", headers=auth(fresh)).status_code == 200
+
+
 def test_password_reset_with_otp(client, world):
     r = client.post("/api/v1/auth/password/forgot", json={"mobile": "0760000001"})
     assert r.status_code == 200
@@ -153,3 +179,60 @@ def test_owner_registration_pending_until_admin_approves(client, world):
         "route_id": world["route"].id})
     assert r.status_code == 201, r.text
     assert r.json()["status"] == "pending"
+
+
+def test_otp_sent_via_brevo_email_and_redacted_after_delivery(client, db, monkeypatch):
+    import httpx
+    from sqlalchemy import select
+
+    from config import get_settings
+    from models import EmailNotification
+
+    sent_payloads: list[dict] = []
+
+    class FakeResp:
+        status_code = 201
+        text = '{"messageId": "msg-otp-1"}'
+
+        @staticmethod
+        def json():
+            return {"messageId": "msg-otp-1"}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        sent_payloads.append({"url": url, "json": json})
+        return FakeResp()
+
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-key")
+    monkeypatch.setenv("EMAIL_SENDER_ADDRESS", "noreply@example.com")
+    monkeypatch.setattr(httpx, "post", fake_post)
+    get_settings.cache_clear()
+    try:
+        r = client.post("/api/v1/auth/register", json={
+            "full_name": "Email Otp User", "mobile": "0778888888", "nic": "199288888888",
+            "email": "otpuser@example.com", "password": PASSWORD})
+        assert r.status_code == 201, r.text
+        otp = r.json()["dev_otp"]
+        assert len(sent_payloads) == 1
+        assert sent_payloads[0]["url"].endswith("/v3/smtp/email")
+        assert sent_payloads[0]["json"]["to"] == [{"email": "otpuser@example.com"}]
+        assert otp in sent_payloads[0]["json"]["htmlContent"]
+
+        # Delivered OTP email body is redacted so the code is not stored in plaintext
+        note = db.scalar(select(EmailNotification).where(EmailNotification.kind == "otp"))
+        assert note is not None and note.status == "sent"
+        assert otp not in note.html_body
+
+        # Verify registration then test forgot password email OTP
+        r = client.post("/api/v1/auth/verify-otp", json={"mobile": "0778888888", "code": otp})
+        assert r.status_code == 200, r.text
+
+        r = client.post("/api/v1/auth/password/forgot", json={"mobile": "0778888888"})
+        assert r.status_code == 200, r.text
+        reset_otp = r.json()["dev_otp"]
+        assert len(sent_payloads) == 2
+        assert reset_otp in sent_payloads[1]["json"]["htmlContent"]
+        assert "reset" in sent_payloads[1]["json"]["subject"].lower()
+    finally:
+        monkeypatch.setenv("BREVO_API_KEY", "")
+        monkeypatch.setenv("EMAIL_SENDER_ADDRESS", "")
+        get_settings.cache_clear()

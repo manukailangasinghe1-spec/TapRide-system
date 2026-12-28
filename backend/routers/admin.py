@@ -38,6 +38,7 @@ from security import (
 from services import (
     audit,
     fares,
+    gps,
     journeys as journey_svc,
     notifications,
     reports,
@@ -83,7 +84,7 @@ def _owner_payload(db: Session, o: BusOwner) -> dict:
         "status": o.status,
         "review_note": o.review_note,
         "owner_name": u.full_name,
-        "email": u.email,
+        "email": decrypt_pii(u.email_enc),
         "mobile": mask_mobile(decrypt_pii(u.mobile_enc)),
         "nic": mask_nic(decrypt_pii(u.nic_enc)),
         "account_status": u.status,
@@ -159,6 +160,23 @@ def list_buses(status: str | None = None, admin: User = Depends(current_admin),
     if status:
         stmt = stmt.where(Bus.status == status)
     return {"items": [_bus_admin_payload(b) for b in db.scalars(stmt).all()]}
+
+
+@router.get("/fleet/locations")
+def admin_fleet_locations(
+    route_id: int | None = None,
+    live_only: bool = False,
+    admin: User = Depends(current_admin),
+    db: Session = Depends(db_session),
+) -> dict:
+    """Live GPS locations across all buses, filterable by route and live state (Task 07)."""
+    stmt = select(Bus).order_by(Bus.plate_number)
+    if route_id is not None:
+        stmt = stmt.where(Bus.route_id == route_id)
+    items = [gps.bus_location_payload(b, include_details=True) for b in db.scalars(stmt).all()]
+    if live_only:
+        items = [item for item in items if item["is_live"]]
+    return {"items": items}
 
 
 @router.post("/buses/{bus_id}/review")
@@ -262,15 +280,23 @@ def update_route(route_id: int, body: RouteUpdate, admin: User = Depends(current
     return fares.route_payload(db, route, include_fares=True)
 
 
+def _validate_stage_coords(latitude: float | None, longitude: float | None) -> None:
+    if (latitude is None) != (longitude is None):
+        raise AppError(422, "Provide both latitude and longitude, or leave both empty.")
+
+
 class StageBody(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     distance_from_origin_km: float | None = Field(default=None, ge=0, le=2000)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
     position: int | None = Field(default=None, ge=1, description="1-based; default appends")
 
 
 @router.post("/routes/{route_id}/stages", status_code=201)
 def add_stage(route_id: int, body: StageBody, admin: User = Depends(current_admin),
               db: Session = Depends(db_session)) -> dict:
+    _validate_stage_coords(body.latitude, body.longitude)
     route = fares.get_route(db, route_id)
     stages = sorted(route.stages, key=lambda s: s.stage_order)
     position = min(body.position or len(stages) + 1, len(stages) + 1)
@@ -281,7 +307,8 @@ def add_stage(route_id: int, body: StageBody, admin: User = Depends(current_admi
         if s.stage_order >= position:
             s.stage_order += 1
     stage = RouteStage(route_id=route.id, name=name, stage_order=position,
-                       distance_from_origin_km=body.distance_from_origin_km)
+                       distance_from_origin_km=body.distance_from_origin_km,
+                       latitude=body.latitude, longitude=body.longitude)
     db.add(stage)
     db.flush()
     audit.record(db, admin, "route.stage_added", "route_stage", stage.id, category="route",
@@ -294,6 +321,8 @@ def add_stage(route_id: int, body: StageBody, admin: User = Depends(current_admi
 class StageUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     distance_from_origin_km: float | None = Field(default=None, ge=0, le=2000)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
     is_active: bool | None = None
 
 
@@ -302,13 +331,29 @@ def update_stage(route_id: int, stage_id: int, body: StageUpdate, admin: User = 
                  db: Session = Depends(db_session)) -> dict:
     route = fares.get_route(db, route_id)
     stage = fares.stage_on_route(db, route.id, stage_id, active_only=False)
-    before = {"name": stage.name, "is_active": stage.is_active}
+    before = {
+        "name": stage.name,
+        "is_active": stage.is_active,
+        "latitude": float(stage.latitude) if stage.latitude is not None else None,
+        "longitude": float(stage.longitude) if stage.longitude is not None else None,
+    }
     if body.name is not None:
         stage.name = body.name.strip()
     if body.distance_from_origin_km is not None:
         stage.distance_from_origin_km = body.distance_from_origin_km
     if body.is_active is not None:
         stage.is_active = body.is_active
+    fields = body.model_fields_set
+    if "latitude" in fields or "longitude" in fields:
+        new_lat = body.latitude if "latitude" in fields else (
+            float(stage.latitude) if stage.latitude is not None else None
+        )
+        new_lon = body.longitude if "longitude" in fields else (
+            float(stage.longitude) if stage.longitude is not None else None
+        )
+        _validate_stage_coords(new_lat, new_lon)
+        stage.latitude = new_lat
+        stage.longitude = new_lon
     try:
         db.flush()
     except IntegrityError as exc:
@@ -316,7 +361,12 @@ def update_stage(route_id: int, stage_id: int, body: StageUpdate, admin: User = 
         raise AppError(409, "This route already has a stage with that name.") from exc
     audit.record(db, admin, "route.stage_updated", "route_stage", stage.id, category="route",
                  details=f"{route.route_code}: stage '{stage.name}' updated", before=before,
-                 after={"name": stage.name, "is_active": stage.is_active})
+                 after={
+                     "name": stage.name,
+                     "is_active": stage.is_active,
+                     "latitude": float(stage.latitude) if stage.latitude is not None else None,
+                     "longitude": float(stage.longitude) if stage.longitude is not None else None,
+                 })
     db.commit()
     db.refresh(route)
     return fares.route_payload(db, route, include_fares=True)
@@ -410,7 +460,7 @@ def _user_payload(db: Session, u: User) -> dict:
         "id": u.id,
         "role": u.role,
         "full_name": u.full_name,
-        "email": u.email,
+        "email": decrypt_pii(u.email_enc),
         "mobile": mask_mobile(decrypt_pii(u.mobile_enc)),
         "nic": mask_nic(decrypt_pii(u.nic_enc)),
         "status": u.status,
@@ -437,7 +487,9 @@ def list_users(role: str | None = Query(None, pattern="^(passenger|conductor|dri
         stmt = stmt.where(User.status == status)
     if q:
         term = q.strip()
-        conditions = [User.full_name.ilike(f"%{term}%"), User.email.ilike(f"%{term}%")]
+        conditions = [User.full_name.ilike(f"%{term}%")]
+        if "@" in term:
+            conditions.append(User.email_hash == blind_index(term.lower(), "email"))
         for normaliser, purpose, column in ((normalise_mobile, "mobile", User.mobile_hash),
                                             (normalise_nic, "nic", User.nic_hash)):
             try:
