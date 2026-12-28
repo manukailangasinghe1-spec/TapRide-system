@@ -267,6 +267,15 @@ def complete_registration(db: Session, mobile: str, code: str) -> User:
 # ------------------------------------------------------------------ login
 
 
+class VerificationRequiredError(Exception):
+    """Raised when login credentials are valid but email OTP verification is incomplete."""
+
+    def __init__(self, user: User, otp_code: str | None) -> None:
+        self.user = user
+        self.otp_code = otp_code
+        super().__init__("Verify your email address with the OTP before signing in.")
+
+
 def login(db: Session, identifier: str, password: str) -> tuple[User, str, datetime]:
     identifier = (identifier or "").strip()
     user: User | None
@@ -280,7 +289,15 @@ def login(db: Session, identifier: str, password: str) -> tuple[User, str, datet
     if not verify_password(password, user.password_hash):
         raise AppError(401, "Incorrect mobile number/email or password.")
     if user.status == "pending_verification":
-        raise AppError(403, "Verify your account with the OTP before signing in.")
+        otp_code: str | None = None
+        try:
+            otp_code = issue_otp(db, user, "register")
+            db.commit()
+        except AppError as exc:
+            # Within the 30 s resend cooldown — keep existing active code and let UI prompt.
+            if exc.status_code != 429:
+                raise
+        raise VerificationRequiredError(user, otp_code)
     if user.status == "suspended":
         raise AppError(403, "This account is suspended. Contact TapRide support.")
     user.last_login_at = datetime.now(timezone.utc)

@@ -515,8 +515,10 @@ def set_user_status(user_id: int, body: UserStatusBody, admin: User = Depends(cu
         raise AppError(404, "User not found.")
     if user.id == admin.id:
         raise AppError(409, "You cannot change your own account status.")
-    if user.status == "pending_verification":
-        raise AppError(409, "This account has not completed mobile verification.")
+    if user.status == "pending_verification" and body.status == "active":
+        raise AppError(409, "This account has not completed email verification.")
+    if user.status == "suspended" and body.status == "active" and user.role == "passenger" and user.passenger is None:
+        raise AppError(409, "This passenger never completed email verification and has no wallet.")
     before = user.status
     user.status = body.status
     if body.status == "suspended":
