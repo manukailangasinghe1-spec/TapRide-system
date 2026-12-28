@@ -37,6 +37,7 @@ from security import (
 )
 from services import (
     audit,
+    bank_details,
     fares,
     gps,
     journeys as journey_svc,
@@ -702,6 +703,19 @@ def disburse(body: DisburseBody, admin: User = Depends(current_admin), db: Sessi
 @router.get("/settlements/tax-report")
 def tax_report(period_month: str, admin: User = Depends(current_admin), db: Session = Depends(db_session)) -> dict:
     return settlements.generate_tax_report(db, period_month)
+
+
+@router.get("/owners/{owner_id}/bank-details")
+def owner_bank_details(owner_id: int, admin: User = Depends(current_admin),
+                       db: Session = Depends(db_session)) -> dict:
+    """Payout bank details of an operator, shown to the administrator when recording a payout."""
+    owner = db.get(BusOwner, owner_id)
+    if owner is None:
+        raise AppError(404, "Operator not found.")
+    audit.record(db, admin, "owner.bank_details_viewed", "bus_owner", owner.id, category="security",
+                 details=f"Bank details of {owner.business_name} viewed")
+    db.commit()
+    return bank_details.admin_view(owner)
 
 
 @router.get("/owners/{owner_id}/settlement")
