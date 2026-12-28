@@ -4,7 +4,7 @@ import { api, errorText } from '../../lib/api';
 import { dateTime, rs } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
 import type { RouteInfo, Stage } from '../../lib/types';
-import { Alert, Button, Card, Empty, Field, Input, Loadable, Modal, PageHeader, StatusBadge, Table, Tabs, Td } from '../../components/ui';
+import { Alert, Badge, Button, Card, Empty, Field, Input, Loadable, Modal, PageHeader, StatusBadge, Table, Tabs, Td } from '../../components/ui';
 
 /** FR-28 / UC-08: routes, stages and the stage-to-stage fare table (versioned on the server). */
 export default function RoutesPage() {
@@ -210,11 +210,78 @@ function FareModal({ route, a, b, current, reverse, onClose, onSaved }: {
   );
 }
 
+function parseStageCoords(latRaw: string, lonRaw: string): { ok: true; latitude: number | null; longitude: number | null } | { ok: false; error: string } {
+  const latStr = latRaw.trim();
+  const lonStr = lonRaw.trim();
+  if (!latStr && !lonStr) return { ok: true, latitude: null, longitude: null };
+  if (!latStr || !lonStr) return { ok: false, error: 'Enter both latitude and longitude, or leave both blank.' };
+  const latitude = Number(latStr);
+  const longitude = Number(lonStr);
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+    return { ok: false, error: 'Latitude must be a number between -90 and 90.' };
+  }
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    return { ok: false, error: 'Longitude must be a number between -180 and 180.' };
+  }
+  return { ok: true, latitude, longitude };
+}
+
+function StageGpsModal({ route, stage, onClose, onSaved }: {
+  route: RouteInfo; stage: Stage; onClose: () => void; onSaved: (r: RouteInfo) => void;
+}) {
+  const [lat, setLat] = useState(stage.latitude != null ? String(stage.latitude) : '');
+  const [lon, setLon] = useState(stage.longitude != null ? String(stage.longitude) : '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async (clear = false) => {
+    setError(null);
+    const parsed = clear ? { ok: true as const, latitude: null, longitude: null } : parseStageCoords(lat, lon);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await api.patch<RouteInfo>(`/api/v1/admin/routes/${route.id}/stages/${stage.id}`, {
+        latitude: parsed.latitude,
+        longitude: parsed.longitude,
+      });
+      onSaved(r);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal open title={`GPS coordinates · ${stage.name}`} onClose={onClose}
+      footer={<>
+        {stage.latitude != null && <Button variant="danger" busy={busy} onClick={() => void save(true)}>Clear GPS</Button>}
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button busy={busy} onClick={() => void save(false)}>Save</Button>
+      </>}>
+      <div className="space-y-3">
+        <Alert tone="error">{error}</Alert>
+        <p className="text-xs text-[#6e7a91]">Decimal degrees (e.g. Anuradhapura: 8.3350, 80.4109). Used for automatic stage detection and live route maps.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Latitude"><Input inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} placeholder="8.3350" /></Field>
+          <Field label="Longitude"><Input inputMode="decimal" value={lon} onChange={(e) => setLon(e.target.value)} placeholder="80.4109" /></Field>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function StageList({ route, onSaved }: { route: RouteInfo; onSaved: (r: RouteInfo) => void }) {
   const stages = [...route.stages].sort((a, b) => a.stage_order - b.stage_order);
   const [name, setName] = useState('');
   const [km, setKm] = useState('');
+  const [lat, setLat] = useState('');
+  const [lon, setLon] = useState('');
   const [position, setPosition] = useState('');
+  const [gpsStage, setGpsStage] = useState<Stage | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -233,12 +300,23 @@ function StageList({ route, onSaved }: { route: RouteInfo; onSaved: (r: RouteInf
   };
 
   const add = async () => {
+    const coords = parseStageCoords(lat, lon);
+    if (!coords.ok) {
+      setError(coords.error);
+      return;
+    }
     const ok = await call(() => api.post<RouteInfo>(`/api/v1/admin/routes/${route.id}/stages`, {
-      name: name.trim(), distance_from_origin_km: km ? Number(km) : null, position: position ? Number(position) : null,
+      name: name.trim(),
+      distance_from_origin_km: km ? Number(km) : null,
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      position: position ? Number(position) : null,
     }));
     if (ok) {
       setName('');
       setKm('');
+      setLat('');
+      setLon('');
       setPosition('');
     }
   };
@@ -251,14 +329,22 @@ function StageList({ route, onSaved }: { route: RouteInfo; onSaved: (r: RouteInf
   return (
     <div className="space-y-3">
       <Alert tone="error" onClose={() => setError(null)}>{error}</Alert>
-      <Table head={['#', 'Stage', 'Km from origin', 'Status', '']} empty={!stages.length}>
+      <Table head={['#', 'Stage', 'Km from origin', 'GPS', 'Status', '']} empty={!stages.length}>
         {stages.map((s) => (
           <tr key={s.id}>
             <Td>{s.stage_order}</Td>
             <Td><b>{s.name}</b></Td>
             <Td>{s.distance_from_origin_km ?? '—'}</Td>
+            <Td>
+              {s.latitude != null && s.longitude != null ? (
+                <span title={`${s.latitude}, ${s.longitude}`}><Badge color="green">GPS set</Badge></span>
+              ) : (
+                <Badge color="slate">No GPS</Badge>
+              )}
+            </Td>
             <Td><StatusBadge status={s.is_active ? 'active' : 'inactive'} /></Td>
             <Td className="whitespace-nowrap text-right">
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setGpsStage(s)}>GPS</Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => rename(s)}>Rename</Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => call(() => api.patch<RouteInfo>(`/api/v1/admin/routes/${route.id}/stages/${s.id}`, { is_active: !s.is_active }))}>{s.is_active ? 'Deactivate' : 'Activate'}</Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => window.confirm(`Delete stage ${s.name}? Only stages without fares or history can be deleted.`) && call(() => api.delete<RouteInfo>(`/api/v1/admin/routes/${route.id}/stages/${s.id}`))}>Delete</Button>
@@ -266,12 +352,22 @@ function StageList({ route, onSaved }: { route: RouteInfo; onSaved: (r: RouteInf
           </tr>
         ))}
       </Table>
-      <div className="grid gap-2 rounded-xl bg-[#f5f8fd] p-3 sm:grid-cols-[1fr_120px_100px_auto] sm:items-end">
+      <div className="grid gap-2 rounded-xl bg-[#f5f8fd] p-3 sm:grid-cols-2 lg:grid-cols-[1fr_90px_115px_115px_90px_auto] sm:items-end">
         <Field label="New stage name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Km"><Input inputMode="decimal" value={km} onChange={(e) => setKm(e.target.value)} /></Field>
+        <Field label="Latitude"><Input inputMode="decimal" placeholder="8.3350" value={lat} onChange={(e) => setLat(e.target.value)} /></Field>
+        <Field label="Longitude"><Input inputMode="decimal" placeholder="80.4109" value={lon} onChange={(e) => setLon(e.target.value)} /></Field>
         <Field label="Position"><Input inputMode="numeric" placeholder="end" value={position} onChange={(e) => setPosition(e.target.value.replace(/\D/g, ''))} /></Field>
         <Button busy={busy} disabled={!name.trim()} onClick={add}>Add stage</Button>
       </div>
+      {gpsStage && (
+        <StageGpsModal
+          route={route}
+          stage={gpsStage}
+          onClose={() => setGpsStage(null)}
+          onSaved={(r) => { setGpsStage(null); onSaved(r); }}
+        />
+      )}
     </div>
   );
 }
