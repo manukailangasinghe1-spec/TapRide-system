@@ -6,14 +6,12 @@ import { useApi } from '../../lib/hooks';
 import type { JourneyPayload } from '../../lib/types';
 import { Alert, Badge, Button, Card, Empty, Loadable, PageHeader, Stat, StatusBadge } from '../../components/ui';
 import StageSelector from './StageSelector';
-import { useConductorDashboard, type Activity } from './useConductor';
-import { gpsStatusMeta, useGpsTracker } from './useGpsTracker';
+import { useConductorLive, type Activity } from './useConductor';
+import { gpsStatusMeta } from './useGpsTracker';
 
 export default function ConductorHome() {
-  const dash = useConductorDashboard();
+  const { dash, gps } = useConductorLive();
   const open = useApi(() => api.get<{ items: (JourneyPayload & { passenger: string })[] }>('/api/v1/conductor/open-journeys'));
-  const hasBus = Boolean(dash.data?.assigned && dash.data?.bus && dash.data?.route);
-  const gps = useGpsTracker({ activeBus: hasBus, onStageChanged: () => dash.reload() });
   const gpsBadge = gpsStatusMeta(gps.state, gps.lastReport?.accuracy_m ?? dash.data?.bus?.last_gps_accuracy_m);
 
   return (
