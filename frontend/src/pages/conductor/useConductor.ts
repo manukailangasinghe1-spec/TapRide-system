@@ -12,11 +12,35 @@ export interface Activity {
   occurred_at: string;
 }
 
+export interface LocationReport {
+  accepted: boolean;
+  rate_limited: boolean;
+  stage_changed: boolean;
+  stage_status: string;
+  current_stage_id: number | null;
+  current_stage_name: string | null;
+  current_stage_source: 'manual' | 'gps' | null;
+  nearest_stage_id: number | null;
+  nearest_stage_name: string | null;
+  distance_m: number | null;
+  accuracy_m: number;
+  last_location_at: string;
+}
+
 export interface ConductorDashboard {
   assigned: boolean;
   message?: string;
   shift: string | null;
-  bus: { id: number; plate_number: string; seat_capacity: number; current_stage_id: number | null } | null;
+  bus: {
+    id: number;
+    plate_number: string;
+    seat_capacity: number;
+    current_stage_id: number | null;
+    current_stage_source?: 'manual' | 'gps' | null;
+    current_stage_updated_at?: string | null;
+    last_location_at?: string | null;
+    last_gps_accuracy_m?: number | null;
+  } | null;
   route: RouteInfo | null;
   driver: { name: string; shift: string | null } | null;
   conductor: { name: string; shift: string | null } | null;
@@ -36,8 +60,18 @@ export function useConductorDashboard() {
   return useApi(() => api.get<ConductorDashboard>('/api/v1/conductor/dashboard'));
 }
 
-export async function setCurrentStage(stageId: number): Promise<{ current_stage_id: number; name: string }> {
+export async function setCurrentStage(stageId: number): Promise<{ current_stage_id: number; name: string; current_stage_source?: 'manual' | 'gps' }> {
   return api.put('/api/v1/conductor/current-stage', { stage_id: stageId });
+}
+
+export async function reportConductorLocation(payload: {
+  latitude: number;
+  longitude: number;
+  accuracy_m: number;
+  speed_kmh?: number | null;
+  heading?: number | null;
+}): Promise<LocationReport> {
+  return api.post('/api/v1/conductor/location', payload);
 }
 
 export function activeStages(route: RouteInfo | null) {

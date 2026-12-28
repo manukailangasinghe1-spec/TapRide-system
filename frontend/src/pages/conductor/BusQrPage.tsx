@@ -57,7 +57,12 @@ export default function BusQrPage() {
           <Alert tone="warning">You are not assigned to a bus today.</Alert>
         ) : (
           <Card>
-            <StageSelector route={d.route} currentStageId={stageId} onChanged={() => dash.reload()} />
+            <StageSelector
+              route={d.route}
+              currentStageId={stageId}
+              stageSource={d.bus?.current_stage_source}
+              onChanged={() => dash.reload()}
+            />
             <div className="mt-4 text-center">
               <Tabs value={kind} onChange={setKind} options={[{ value: 'entry', label: 'Entry QR' }, { value: 'exit', label: 'Exit QR' }]} />
               {!online && <Alert tone="warning">Offline — the QR cannot be refreshed. Passengers cannot be recorded until the connection returns.</Alert>}
@@ -67,7 +72,7 @@ export default function BusQrPage() {
               {qrImage}
               {qr && online && stageId && (
                 <p className="mt-2 text-sm">
-                  <b className={kind === 'entry' ? 'text-[#13955a]' : 'text-[#c62828]'}>{kind.toUpperCase()}</b> · {qr.stage_name} · refreshes in {left}s
+                  <b className={kind === 'entry' ? 'text-[#13955a]' : 'text-[#c62828]'}>{kind.toUpperCase()}</b> · {qr.stage_name}{d.bus?.current_stage_source ? ` (${d.bus.current_stage_source === 'gps' ? 'GPS' : 'Manual'})` : ''} · refreshes in {left}s
                 </p>
               )}
               <p className="mt-1 flex items-center justify-center gap-1 text-xs text-[#6e7a91]"><Maximize2 className="h-3 w-3" /> Tap the code to enlarge</p>
