@@ -699,6 +699,16 @@ def disburse(body: DisburseBody, admin: User = Depends(current_admin), db: Sessi
                                            body.period_month)
 
 
+class ReceiptBody(BaseModel):
+    bank_receipt_number: str = Field(min_length=4, max_length=60)
+
+
+@router.post("/settlements/{settlement_id}/receipt")
+def record_receipt(settlement_id: int, body: ReceiptBody, admin: User = Depends(current_admin),
+                   db: Session = Depends(db_session)) -> dict:
+    return settlements.record_receipt(db, admin, settlement_id, body.bank_receipt_number)
+
+
 @router.get("/settlements/tax-report")
 def tax_report(period_month: str, admin: User = Depends(current_admin), db: Session = Depends(db_session)) -> dict:
     return settlements.generate_tax_report(db, period_month)
