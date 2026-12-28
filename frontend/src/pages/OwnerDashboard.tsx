@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Bus, CheckCircle2, RefreshCw, Ticket, Users } from 'lucide-react';
+import BankDetailsPrompt from '../features/owner-bank/BankDetailsPrompt';
 import ActiveBusesSection from '../features/owner-dashboard/components/ActiveBusesSection';
 import DashboardError, { DashboardSkeleton, SectionEmpty } from '../features/owner-dashboard/components/DashboardStates';
 import QuickActions from '../features/owner-dashboard/components/QuickActions';
@@ -47,6 +48,8 @@ export default function OwnerDashboard() {
           Owner Dashboard
         </h1>
         <p className="mt-1 text-xs text-[#6e7a91]">Manage your fleet and monitor today&rsquo;s TapRide operations</p>
+
+        <BankDetailsPrompt />
 
         {status === 'loading' && <DashboardSkeleton />}
         {status === 'error' && <DashboardError message={error ?? 'Unknown error'} onRetry={refresh} />}
