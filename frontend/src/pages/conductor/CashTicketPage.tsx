@@ -53,6 +53,12 @@ export default function CashTicketPage() {
     };
   }, [fromStage, to]);
 
+  // Auto Stage can move the bus on while a ticket is being filled in; keep the stage it was started at.
+  const chooseTo = (value: string) => {
+    if (from === '' && currentStage) setFrom(currentStage);
+    setTo(value ? Number(value) : '');
+  };
+
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -114,7 +120,7 @@ export default function CashTicketPage() {
                 </Select>
               </Field>
               <Field label="To stage">
-                <Select value={to} onChange={(e) => setTo(e.target.value ? Number(e.target.value) : '')}>
+                <Select value={to} onChange={(e) => chooseTo(e.target.value)}>
                   <option value="">Select…</option>
                   {activeStages(d.route).map((s) => <option key={s.id} value={s.id}>{s.stage_order}. {s.name}</option>)}
                 </Select>

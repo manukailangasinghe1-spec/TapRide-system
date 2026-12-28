@@ -16,6 +16,7 @@ import JourneyHistoryPage from './pages/JourneyHistoryPage'
 import JourneyDetailPage from './pages/passenger/JourneyDetailPage'
 import WalletQrPage from './pages/passenger/WalletQrPage'
 import ProfilePage from './pages/passenger/ProfilePage'
+import ConductorLiveLayout from './pages/conductor/ConductorLiveLayout'
 import ConductorHome from './pages/conductor/ConductorHome'
 import BusQrPage from './pages/conductor/BusQrPage'
 import AssistPage from './pages/conductor/AssistPage'
@@ -82,11 +83,13 @@ export default function App() {
 
           <Route element={<RequireRole roles={['conductor']} />}>
             <Route element={<Shell />}>
-              <Route path="/conductor" element={<ConductorHome />} />
-              <Route path="/conductor/bus-qr" element={<BusQrPage />} />
-              <Route path="/conductor/assist" element={<AssistPage />} />
-              <Route path="/conductor/cash" element={<CashTicketPage />} />
-              <Route path="/conductor/account" element={<AccountPage />} />
+              <Route element={<ConductorLiveLayout />}>
+                <Route path="/conductor" element={<ConductorHome />} />
+                <Route path="/conductor/bus-qr" element={<BusQrPage />} />
+                <Route path="/conductor/assist" element={<AssistPage />} />
+                <Route path="/conductor/cash" element={<CashTicketPage />} />
+                <Route path="/conductor/account" element={<AccountPage />} />
+              </Route>
             </Route>
           </Route>
 

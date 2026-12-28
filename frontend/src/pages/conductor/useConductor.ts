@@ -1,6 +1,8 @@
+import { createContext, useContext } from 'react';
 import { api } from '../../lib/api';
-import { useApi } from '../../lib/hooks';
+import type { AsyncState } from '../../lib/hooks';
 import type { RouteInfo } from '../../lib/types';
+import type { GpsTracker } from './useGpsTracker';
 
 export interface Activity {
   type: string;
@@ -56,8 +58,22 @@ export interface ConductorDashboard {
   recent: Activity[];
 }
 
+export interface ConductorLive {
+  dash: AsyncState<ConductorDashboard>;
+  gps: GpsTracker;
+}
+
+/** Filled by ConductorLiveLayout, which stays mounted while the conductor moves between pages. */
+export const ConductorLiveContext = createContext<ConductorLive | null>(null);
+
+export function useConductorLive(): ConductorLive {
+  const live = useContext(ConductorLiveContext);
+  if (!live) throw new Error('Conductor pages must be rendered inside ConductorLiveLayout.');
+  return live;
+}
+
 export function useConductorDashboard() {
-  return useApi(() => api.get<ConductorDashboard>('/api/v1/conductor/dashboard'));
+  return useConductorLive().dash;
 }
 
 export async function setCurrentStage(stageId: number): Promise<{ current_stage_id: number; name: string; current_stage_source?: 'manual' | 'gps' }> {

@@ -39,6 +39,14 @@ function readStoredToggle(): boolean {
   }
 }
 
+export interface GpsTracker {
+  enabled: boolean;
+  setEnabled: (value: boolean) => void;
+  state: GpsState;
+  lastReport: LocationReport | null;
+  error: string | null;
+}
+
 /**
  * Watches the conductor device GPS and posts updates every ~15 s while online.
  * Never queues or stores location pings locally when offline.
@@ -46,7 +54,7 @@ function readStoredToggle(): boolean {
 export function useGpsTracker({ activeBus, onStageChanged }: {
   activeBus: boolean;
   onStageChanged: () => void;
-}) {
+}): GpsTracker {
   const online = useOnline();
   const [enabled, setEnabledState] = useState<boolean>(() => readStoredToggle());
   const [state, setState] = useState<GpsState>('off');
