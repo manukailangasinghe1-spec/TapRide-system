@@ -139,7 +139,26 @@ def issue_otp(db: Session, user: User, purpose: str) -> str:
         )
     )
     db.flush()
-    # No SMS gateway is specified in the SRS; see README "OTP delivery".
+    if user.email_enc:
+        minutes = max(1, settings.otp_ttl_seconds // 60)
+        if purpose == "password_reset":
+            subject = "Your TapRide password reset code"
+            intro = "Use the code below to reset your TapRide password:"
+            note = "If you did not request a password reset, you can safely ignore this email."
+        else:
+            subject = "Your TapRide verification code"
+            intro = "Use the code below to verify your TapRide account:"
+            note = "If you did not create a TapRide account, you can safely ignore this email."
+        body_html = (
+            f"<p>Hi {notifications.esc(user.full_name)},</p>"
+            f"<p>{intro}</p>"
+            "<p style=\"font-size:28px;font-weight:bold;letter-spacing:6px;"
+            f"margin:18px 0;color:#14213d\">{notifications.esc(code)}</p>"
+            f"<p>This code expires in {minutes} minutes. Do not share it with anyone.</p>"
+            f"<p style=\"color:#6e7a91;font-size:13px\">{note}</p>"
+        )
+        notifications.queue_email(db, user, "otp", subject, body_html)
+    # Also log in non-production as a fallback when no email or Brevo key is set.
     if not settings.is_production:
         logger.info("OTP for %s (%s): %s", mask_mobile(decrypt_pii(user.mobile_enc)), purpose, code)
     return code
@@ -161,7 +180,7 @@ def verify_otp(db: Session, user: User, purpose: str, code: str) -> None:
     if otp.code_hash != hash_otp((code or "").strip(), user.id, purpose):
         otp.attempts += 1
         db.commit()
-        raise AppError(400, "Incorrect code. Check the SMS and try again.")
+        raise AppError(400, "Incorrect code. Check your email and try again.")
     otp.consumed_at = now
 
 
@@ -261,7 +280,7 @@ def login(db: Session, identifier: str, password: str) -> tuple[User, str, datet
     if not verify_password(password, user.password_hash):
         raise AppError(401, "Incorrect mobile number/email or password.")
     if user.status == "pending_verification":
-        raise AppError(403, "Verify your mobile number with the OTP before signing in.")
+        raise AppError(403, "Verify your account with the OTP before signing in.")
     if user.status == "suspended":
         raise AppError(403, "This account is suspended. Contact TapRide support.")
     user.last_login_at = datetime.now(timezone.utc)
@@ -318,11 +337,11 @@ def finish_password_reset(db: Session, mobile: str, code: str, new_password: str
     user.must_change_password = False
     user.token_version += 1
     audit.record(db, user, "user.password_reset", "user", user.id, category="security",
-                 details="Password reset with mobile OTP")
+                 details="Password reset with OTP")
     notifications.queue_email(
         db, user, "password_changed", "Your TapRide password was reset",
-        f"<p>Hi {notifications.esc(user.full_name)},</p><p>Your password was reset using a mobile "
-        "OTP. If this was not you, contact TapRide support immediately.</p>",
+        f"<p>Hi {notifications.esc(user.full_name)},</p><p>Your password was reset using a one-time "
+        "verification code. If this was not you, contact TapRide support immediately.</p>",
     )
     db.commit()
 

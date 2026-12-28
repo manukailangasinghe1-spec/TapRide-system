@@ -120,6 +120,8 @@ def _send(note: EmailNotification) -> str:
         note.status = "sent"
         note.sent_at = datetime.now(timezone.utc)
         note.last_error = None
+        if note.kind == "otp":
+            note.html_body = "<p>One-time verification code redacted after delivery.</p>"
         try:
             note.provider_message_id = response.json().get("messageId")
         except ValueError:

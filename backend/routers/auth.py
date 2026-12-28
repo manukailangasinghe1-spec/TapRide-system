@@ -62,23 +62,29 @@ def _session(db: Session, user: User, token: str, expires) -> dict:
 
 
 @router.post("/register", status_code=201)
-def register_passenger(body: PassengerRegister, db: Session = Depends(db_session)) -> dict:
-    """Create a passenger account and send a mobile OTP (FR-1)."""
+def register_passenger(body: PassengerRegister, background: BackgroundTasks,
+                       db: Session = Depends(db_session)) -> dict:
+    """Create a passenger account and send a verification OTP (FR-1)."""
+    mark = email_watermark(db)
     _, code = accounts.register_passenger(
         db, full_name=body.full_name, mobile=body.mobile, nic=body.nic, email=body.email,
         password=body.password,
     )
-    return {"message": "Enter the 6-digit code sent to your mobile.", **accounts.otp_response(code)}
+    dispatch_queued_emails(db, background, mark)
+    return {"message": "Enter the 6-digit code sent to your email.", **accounts.otp_response(code)}
 
 
 @router.post("/register/owner", status_code=201)
-def register_owner(body: OwnerRegister, db: Session = Depends(db_session)) -> dict:
+def register_owner(body: OwnerRegister, background: BackgroundTasks,
+                   db: Session = Depends(db_session)) -> dict:
     """Create a bus owner (operator) account pending admin approval (FR-26)."""
+    mark = email_watermark(db)
     _, code = accounts.register_owner(
         db, full_name=body.full_name, mobile=body.mobile, nic=body.nic, email=body.email,
         password=body.password, business_name=body.business_name, brn=body.brn,
     )
-    return {"message": "Enter the 6-digit code sent to your mobile.", **accounts.otp_response(code)}
+    dispatch_queued_emails(db, background, mark)
+    return {"message": "Enter the 6-digit code sent to your email.", **accounts.otp_response(code)}
 
 
 @router.post("/verify-otp")
@@ -90,9 +96,12 @@ def verify_registration(body: VerifyOtp, db: Session = Depends(db_session)) -> d
 
 
 @router.post("/resend-otp")
-def resend_otp(body: MobileOnly, db: Session = Depends(db_session)) -> dict:
+def resend_otp(body: MobileOnly, background: BackgroundTasks,
+               db: Session = Depends(db_session)) -> dict:
+    mark = email_watermark(db)
     code = accounts.resend_registration_otp(db, body.mobile)
-    data = {"message": "If a registration is pending for this number, a new code was sent."}
+    dispatch_queued_emails(db, background, mark)
+    data = {"message": "If a registration is pending for this number, a new code was sent to its email address."}
     if code:
         data.update(accounts.otp_response(code))
     return data
@@ -125,9 +134,12 @@ def logout(user: User = Depends(current_user), db: Session = Depends(db_session)
 
 
 @router.post("/password/forgot")
-def forgot_password(body: MobileOnly, db: Session = Depends(db_session)) -> dict:
+def forgot_password(body: MobileOnly, background: BackgroundTasks,
+                    db: Session = Depends(db_session)) -> dict:
+    mark = email_watermark(db)
     code = accounts.start_password_reset(db, body.mobile)
-    data = {"message": "If an account exists for this number, a reset code was sent by SMS."}
+    dispatch_queued_emails(db, background, mark)
+    data = {"message": "If an account exists for this number, a reset code was sent to its email address."}
     if code:
         data.update(accounts.otp_response(code))
     return data
