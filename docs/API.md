@@ -94,9 +94,10 @@ authoritative reference for request and response bodies.
 | PATCH | `/api/v1/owner/buses/{bus_id}` | Update Bus |
 | POST | `/api/v1/owner/buses/{bus_id}/static-qr/regenerate` | Invalidate previously printed codes (e.g. a sticker was copied or damaged). |
 | GET | `/api/v1/owner/buses/{bus_id}/static-qr/{kind}.svg` | FR-32: printable static Entry/Exit QR for display inside the bus. |
-| GET | `/api/v1/owner/crew` | List Crew |
+| GET | `/api/v1/owner/crew` | List Crew (removed crew are hidden; add `?include_removed=true` to include them) |
 | POST | `/api/v1/owner/crew` | FR-22: create a conductor/driver account with a one-time temporary password. |
 | POST | `/api/v1/owner/crew/{crew_id}/reset-password` | Reset Crew Password |
+| POST | `/api/v1/owner/crew/{crew_id}/remove` | Remove a conductor/driver: soft remove (cannot sign in, assignments end, past tickets and reports are kept) |
 | GET | `/api/v1/owner/dashboard/active-buses` | Dashboard Active Buses |
 | GET | `/api/v1/owner/dashboard/revenue` | Dashboard Revenue |
 | GET | `/api/v1/owner/dashboard/summary` | Dashboard Summary |
