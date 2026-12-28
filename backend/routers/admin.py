@@ -517,6 +517,8 @@ def set_user_status(user_id: int, body: UserStatusBody, admin: User = Depends(cu
         raise AppError(409, "You cannot change your own account status.")
     if user.status == "pending_verification" and body.status == "active":
         raise AppError(409, "This account has not completed email verification.")
+    if body.status == "active" and user.crew is not None and user.crew.removed_at is not None:
+        raise AppError(409, "This crew member was removed by the bus owner and cannot be reactivated.")
     if user.status == "suspended" and body.status == "active" and user.role == "passenger" and user.passenger is None:
         raise AppError(409, "This passenger never completed email verification and has no wallet.")
     before = user.status
