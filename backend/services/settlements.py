@@ -13,13 +13,14 @@ import csv
 import io
 import re
 import secrets
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from deps import AppError
 from models import BusOwner, Settlement, User
-from services import audit
+from services import audit, bank_details
 from services.wallet import money
 
 PLATFORM_COMMISSION_RATE = 0.05  # 5% platform commission (TAP-98)
@@ -36,15 +37,16 @@ def _period(value: str) -> str:
 
 
 def disburse_settlement(db: Session, actor: User, owner_id: int, gross_amount: float,
-                        bank_account: str, period_month: str) -> dict:
+                        period_month: str) -> dict:
     owner = db.get(BusOwner, owner_id)
     if owner is None or owner.status != "approved":
         raise AppError(404, "Approved bus owner not found.")
     if gross_amount <= 0:
         raise AppError(422, "gross_amount must be positive.")
-    bank_account = (bank_account or "").strip()
-    if not bank_account:
-        raise AppError(422, "bank_account is required.")
+    if not bank_details.is_configured(owner):
+        raise AppError(409, "This owner has not added bank details yet.")
+    # Masked snapshot only: the full account number stays encrypted on the owner record.
+    bank_account = bank_details.snapshot(owner)
     period = _period(period_month)
 
     gross = money(gross_amount)
@@ -89,6 +91,39 @@ def process_payout_webhook(db: Session, batch_ref: str, status: str,
     return payload(row)
 
 
+_RECEIPT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9/-]{3,59}$")
+
+
+def record_receipt(db: Session, actor: User, settlement_id: int, receipt_number: str) -> dict:
+    """Store the bank receipt / transfer reference after the administrator paid the owner.
+
+    The batch status is not changed here: COMPLETED/FAILED still come from the payout provider
+    webhook (TAP-98). The receipt number is the administrator's own proof of payment.
+    """
+    receipt = (receipt_number or "").strip()
+    if not _RECEIPT.match(receipt):
+        raise AppError(422, "Receipt number must be 4 to 60 characters: letters, digits, - or /.")
+    row = db.scalar(select(Settlement).where(Settlement.id == settlement_id).with_for_update())
+    if row is None:
+        raise AppError(404, "Settlement batch not found.")
+    if row.status == "FAILED":
+        raise AppError(409, "This payout batch failed; a receipt cannot be recorded for it.")
+    if row.bank_receipt_number:
+        raise AppError(409, "A receipt number has already been recorded for this batch.")
+    row.bank_receipt_number = receipt
+    row.receipt_recorded_at = datetime.now(timezone.utc)
+    audit.record(db, actor, "settlement.receipt_recorded", "settlement", row.batch_ref, category="payment",
+                 details=f"Bank receipt {receipt} recorded for {row.batch_ref}")
+    db.commit()
+    return payload(row)
+
+
+def owner_payouts(db: Session, owner_id: int) -> list[dict]:
+    rows = db.scalars(select(Settlement).where(Settlement.owner_id == owner_id)
+                      .order_by(Settlement.id.desc())).all()
+    return [payload(r) for r in rows]
+
+
 def generate_tax_report(db: Session, period_month: str) -> dict:
     period = _period(period_month)
     rows = db.scalars(select(Settlement).where(Settlement.period_month == period).order_by(Settlement.id)).all()
@@ -126,5 +161,7 @@ def payload(row: Settlement) -> dict:
         "bank_account": row.bank_account,
         "status": row.status,
         "gateway_reference": row.gateway_reference,
+        "bank_receipt_number": row.bank_receipt_number,
+        "receipt_recorded_at": row.receipt_recorded_at.isoformat() if row.receipt_recorded_at else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }

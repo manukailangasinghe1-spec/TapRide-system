@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 
 from conftest import PASSWORD, auth
+from services.reports import today_local
 
 
 def _crew_by_mobile(client, world, mobile_tail: str, **params) -> dict:
@@ -54,7 +55,8 @@ def test_open_assignment_is_ended_and_future_one_deleted(client, world, db):
     db.expire_all()
     rows = db.scalars(select(CrewAssignment).where(CrewAssignment.crew_id == crew["id"])).all()
     assert len(rows) == 1, "the future assignment is deleted, the running one is kept as history"
-    assert rows[0].assigned_to == date.today()
+    # The server uses the Colombo calendar day (CI runs in UTC), so compare with the same helper.
+    assert rows[0].assigned_to == today_local()
 
 
 def test_other_owner_gets_404(client, world, db):

@@ -98,6 +98,9 @@ authoritative reference for request and response bodies.
 | POST | `/api/v1/owner/crew` | FR-22: create a conductor/driver account with a one-time temporary password. |
 | POST | `/api/v1/owner/crew/{crew_id}/reset-password` | Reset Crew Password |
 | POST | `/api/v1/owner/crew/{crew_id}/remove` | Remove a conductor/driver: soft remove (cannot sign in, assignments end, past tickets and reports are kept) |
+| GET | `/api/v1/owner/bank-details` | Payout bank details of the signed-in owner (account number masked, never returned in full). |
+| PUT | `/api/v1/owner/bank-details` | Save payout bank details: `bank_name`, `bank_branch`, `account_holder_name`, `account_number` (6-20 digits, stored encrypted). |
+| GET | `/api/v1/owner/payouts` | Payout batches recorded for the owner, with `bank_receipt_number`. |
 | GET | `/api/v1/owner/dashboard/active-buses` | Dashboard Active Buses |
 | GET | `/api/v1/owner/dashboard/revenue` | Dashboard Revenue |
 | GET | `/api/v1/owner/dashboard/summary` | Dashboard Summary |
@@ -122,6 +125,7 @@ authoritative reference for request and response bodies.
 | GET | `/api/v1/admin/owners` | List Owners |
 | POST | `/api/v1/admin/owners/{owner_id}/review` | Review Owner |
 | GET | `/api/v1/admin/owners/{owner_id}/settlement` | Owner Settlement |
+| GET | `/api/v1/admin/owners/{owner_id}/bank-details` | Operator's payout bank details including the full account number. Every view is written to the audit log. |
 | GET | `/api/v1/admin/routes` | List Routes |
 | POST | `/api/v1/admin/routes` | Create Route |
 | GET | `/api/v1/admin/routes/{route_id}` | Get Route |
@@ -134,7 +138,8 @@ authoritative reference for request and response bodies.
 | PATCH | `/api/v1/admin/routes/{route_id}/stages/{stage_id}` | Update Stage |
 | GET | `/api/v1/admin/settings` | Get Settings |
 | PUT | `/api/v1/admin/settings` | Put Settings |
-| POST | `/api/v1/admin/settlements/disburse` | Disburse |
+| POST | `/api/v1/admin/settlements/disburse` | Record a payout batch (`owner_id`, `gross_amount`, `period_month`). Uses the owner's saved bank details; 409 if the owner has none. |
+| POST | `/api/v1/admin/settlements/{settlement_id}/receipt` | Record the bank receipt number (`bank_receipt_number`) for a payout batch. Allowed once per batch. |
 | GET | `/api/v1/admin/settlements/tax-report` | Tax Report |
 | GET | `/api/v1/admin/transactions` | Transactions |
 | GET | `/api/v1/admin/users` | List Users |

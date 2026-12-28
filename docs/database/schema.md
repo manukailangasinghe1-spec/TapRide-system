@@ -28,7 +28,7 @@ the server confirms it.
 | --- | --- | --- | --- |
 | Identity | `users` | All accounts: role, status, bcrypt hash, encrypted mobile/email + blind indexes, `token_version` for JWT revocation, `must_change_password` | FR-1, FR-2, FR-29 |
 | | `passengers` | Encrypted NIC + blind index, bcrypt pass key, failed-attempt lockout | FR-1, FR-13 |
-| | `bus_owners` | Business details and approval status (`pending/approved/rejected/suspended`) | FR-26 |
+| | `bus_owners` | Business details, approval status (`pending/approved/rejected/suspended`) and payout bank details (account number encrypted, last four digits kept for display) | FR-26 |
 | | `crew_members` | Conductors and drivers created by an owner; a driver needs a licence number; `removed_at` is set when the owner removes them (soft remove, the row is kept for tickets and audit) | FR-22 |
 | | `otp_codes` | Hashed OTPs for registration and password reset, with expiry and attempt count | FR-1, FR-2 |
 | Wallet | `wallets` | `balance`, `held_balance` (available = balance − held) | FR-3, FR-5 |
@@ -46,7 +46,7 @@ the server confirms it.
 | | `exception_cases` | `missed_exit`, `fare_dispute`, `fare_unavailable`, `same_stage_exit`, with admin resolution (charge / release / refund / reject) | FR-33 |
 | | `cash_tickets` | Manual cash tickets; `client_reference` makes a retried submission idempotent | FR-31 |
 | | `qr_nonces` | Single-use nonces for passenger wallet QR codes (replay protection) | FR-13 |
-| Ops | `settlements` | TAP-98 payout batches with commission/levy and provider status | FR-25 |
+| Ops | `settlements` | TAP-98 payout batches with commission/levy and provider status; `bank_receipt_number` is the bank reference the administrator records after paying | FR-25 |
 | | `email_notifications` | Brevo email log: `queued/sent/failed/not_configured/no_recipient` | FR-34, FR-35 |
 | | `system_settings` | Single-row JSON settings (admin settings page) | TAP-92 |
 | | `audit_logs` | Who did what to which entity, with before/after details | TAP-92, FR-29 |
