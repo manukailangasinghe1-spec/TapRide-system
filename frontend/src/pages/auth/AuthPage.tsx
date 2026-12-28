@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import { api, errorText } from '../../lib/api';
+import { ApiError, api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { ROLE_HOME, type LoginResponse, type OtpResponse } from '../../lib/types';
 import { Alert, Button, Field, Input } from '../../components/ui';
@@ -40,15 +40,52 @@ export default function AuthPage({ mode }: { mode: AuthMode }) {
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
 
+  const [pendingVerify, setPendingVerify] = useState<{ mobile: string; email?: string | null; dev_otp?: string; otp_sent?: boolean } | null>(null);
+
   if (user) return <Navigate to={user.must_change_password ? '/change-password' : ROLE_HOME[user.role]} replace />;
 
   if (mode === 'login') {
+    if (pendingVerify) {
+      return (
+        <Shell title="Verify your email" subtitle="Complete verification to finish signing in">
+          <VerifyOtpStep
+            mobile={pendingVerify.mobile}
+            target={pendingVerify.email || pendingVerify.mobile}
+            initialDevOtp={pendingVerify.dev_otp}
+            initialInfo={
+              pendingVerify.otp_sent === false
+                ? 'A verification code was sent recently. Check your email or wait 30 seconds to resend.'
+                : 'A verification code was sent to your email address.'
+            }
+            backLabel="Back to sign in"
+            onBack={() => setPendingVerify(null)}
+            onVerified={(response) => {
+              const me = acceptSession(response);
+              navigate(me.must_change_password ? '/change-password' : from && from.startsWith(ROLE_HOME[me.role]) ? from : ROLE_HOME[me.role], { replace: true });
+            }}
+          />
+        </Shell>
+      );
+    }
     return (
       <Shell title="Sign in" subtitle="Passengers, crew, bus owners and administrators">
         <LoginForm
           onSubmit={async (id, pw) => {
-            const me = await signIn(id, pw);
-            navigate(me.must_change_password ? '/change-password' : from && from.startsWith(ROLE_HOME[me.role]) ? from : ROLE_HOME[me.role], { replace: true });
+            try {
+              const me = await signIn(id, pw);
+              navigate(me.must_change_password ? '/change-password' : from && from.startsWith(ROLE_HOME[me.role]) ? from : ROLE_HOME[me.role], { replace: true });
+            } catch (err) {
+              if (err instanceof ApiError && err.status === 403 && err.data?.code === 'verification_required' && typeof err.data.mobile === 'string') {
+                setPendingVerify({
+                  mobile: err.data.mobile,
+                  email: typeof err.data.email === 'string' ? err.data.email : null,
+                  dev_otp: typeof err.data.dev_otp === 'string' ? err.data.dev_otp : undefined,
+                  otp_sent: typeof err.data.otp_sent === 'boolean' ? err.data.otp_sent : undefined,
+                });
+                return;
+              }
+              throw err;
+            }
           }}
         />
         <div className="mt-5 space-y-1 text-center text-sm">
@@ -123,14 +160,78 @@ function DevOtpNote({ otp }: { otp?: string }) {
   );
 }
 
+function VerifyOtpStep({
+  mobile,
+  target,
+  initialDevOtp,
+  initialInfo,
+  backLabel,
+  onBack,
+  onVerified,
+}: {
+  mobile: string;
+  target: string;
+  initialDevOtp?: string;
+  initialInfo?: string;
+  backLabel: string;
+  onBack: () => void;
+  onVerified: (r: LoginResponse) => void;
+}) {
+  const [devOtp, setDevOtp] = useState<string | undefined>(initialDevOtp);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(initialInfo ?? null);
+
+  const verify = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      onVerified(await api.post<LoginResponse>('/api/v1/auth/verify-otp', { mobile: mobile.trim(), code: code.trim() }));
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resend = async () => {
+    setError(null);
+    setInfo(null);
+    try {
+      const res = await api.post<OtpResponse>('/api/v1/auth/resend-otp', { mobile: mobile.trim() });
+      setDevOtp(res.dev_otp);
+      setInfo('A new code was sent.');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  return (
+    <form onSubmit={verify} className="space-y-4">
+      <p className="text-sm text-[#4f5b71]">Enter the 6-digit code sent to <b>{target}</b>. It expires in 5 minutes.</p>
+      <DevOtpNote otp={devOtp} />
+      <Alert tone="error">{error}</Alert>
+      <Alert tone="success">{info}</Alert>
+      <Field label="Verification code">
+        <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className="text-center font-mono text-lg tracking-[0.4em]" />
+      </Field>
+      <Button type="submit" size="lg" className="w-full" busy={busy} disabled={code.length !== 6}>Verify and continue</Button>
+      <div className="flex justify-between text-sm">
+        <button type="button" className="font-bold text-[#2156e8]" onClick={onBack}>{backLabel}</button>
+        <button type="button" className="font-bold text-[#2156e8]" onClick={resend}>Resend code</button>
+      </div>
+    </form>
+  );
+}
+
 function RegisterFlow({ owner, onVerified }: { owner: boolean; onVerified: (r: LoginResponse) => void }) {
   const [form, setForm] = useState({ full_name: '', mobile: '', nic: '', email: '', password: '', confirm: '', business_name: '', brn: '' });
   const [step, setStep] = useState<'details' | 'otp'>('details');
   const [otp, setOtp] = useState<OtpResponse | null>(null);
-  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const register = async (e: FormEvent) => {
@@ -168,47 +269,16 @@ function RegisterFlow({ owner, onVerified }: { owner: boolean; onVerified: (r: L
     }
   };
 
-  const verify = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      onVerified(await api.post<LoginResponse>('/api/v1/auth/verify-otp', { mobile: form.mobile.trim(), code: code.trim() }));
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const resend = async () => {
-    setError(null);
-    setInfo(null);
-    try {
-      const res = await api.post<OtpResponse>('/api/v1/auth/resend-otp', { mobile: form.mobile.trim() });
-      setOtp(res);
-      setInfo('A new code was sent.');
-    } catch (err) {
-      setError(errorText(err));
-    }
-  };
-
   if (step === 'otp') {
     return (
-      <form onSubmit={verify} className="space-y-4">
-        <p className="text-sm text-[#4f5b71]">Enter the 6-digit code sent to <b>{form.email || form.mobile}</b>. It expires in 5 minutes.</p>
-        <DevOtpNote otp={otp?.dev_otp} />
-        <Alert tone="error">{error}</Alert>
-        <Alert tone="success">{info}</Alert>
-        <Field label="Verification code">
-          <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className="text-center font-mono text-lg tracking-[0.4em]" />
-        </Field>
-        <Button type="submit" size="lg" className="w-full" busy={busy} disabled={code.length !== 6}>Verify and continue</Button>
-        <div className="flex justify-between text-sm">
-          <button type="button" className="font-bold text-[#2156e8]" onClick={() => setStep('details')}>Change details</button>
-          <button type="button" className="font-bold text-[#2156e8]" onClick={resend}>Resend code</button>
-        </div>
-      </form>
+      <VerifyOtpStep
+        mobile={form.mobile}
+        target={form.email || form.mobile}
+        initialDevOtp={otp?.dev_otp}
+        backLabel="Change details"
+        onBack={() => setStep('details')}
+        onVerified={onVerified}
+      />
     );
   }
 

@@ -73,8 +73,8 @@ export default function UsersPage() {
                     <Td><StatusBadge status={u.status} /></Td>
                     <Td className="text-xs">{dateTime(u.last_login_at)}</Td>
                     <Td className="whitespace-nowrap text-right">
-                      {u.id !== me?.id && u.status !== 'pending_verification' && (
-                        <Button size="sm" variant={u.status === 'active' ? 'danger' : 'success'} onClick={() => setTarget(u)}>{u.status === 'active' ? 'Suspend' : 'Reactivate'}</Button>
+                      {u.id !== me?.id && (
+                        <Button size="sm" variant={u.status === 'suspended' ? 'success' : 'danger'} onClick={() => setTarget(u)}>{u.status === 'suspended' ? 'Reactivate' : 'Deactivate'}</Button>
                       )}{' '}
                       {u.id !== me?.id && <Button size="sm" variant="ghost" onClick={() => resetPassword(u)}>Reset password</Button>}
                     </Td>
@@ -104,7 +104,7 @@ export default function UsersPage() {
 }
 
 function StatusModal({ user, onClose, onDone }: { user: AdminUser; onClose: () => void; onDone: () => void }) {
-  const next = user.status === 'active' ? 'suspended' : 'active';
+  const next = user.status === 'suspended' ? 'active' : 'suspended';
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +121,7 @@ function StatusModal({ user, onClose, onDone }: { user: AdminUser; onClose: () =
     }
   };
   return (
-    <Modal open title={`${next === 'suspended' ? 'Suspend' : 'Reactivate'} ${user.full_name}`} onClose={onClose}
+    <Modal open title={`${next === 'suspended' ? 'Deactivate' : 'Reactivate'} ${user.full_name}`} onClose={onClose}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant={next === 'suspended' ? 'danger' : 'success'} busy={busy} disabled={reason.trim().length < 3} onClick={submit}>Confirm</Button></>}>
       <Alert tone="error">{error}</Alert>
       {next === 'suspended' && <p className="mb-3 text-sm text-[#6e7a91]">The user is signed out everywhere and cannot sign in until reactivated.</p>}
