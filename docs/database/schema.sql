@@ -168,6 +168,7 @@ CREATE TABLE crew_members (
     crew_role TEXT NOT NULL, 
     license_number TEXT, 
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+    removed_at TIMESTAMP WITH TIME ZONE, 
     PRIMARY KEY (id), 
     CONSTRAINT chk_driver_license CHECK (crew_role <> 'driver' OR license_number IS NOT NULL), 
     CONSTRAINT ck_crew_role CHECK (crew_role IN ('conductor', 'driver')), 
