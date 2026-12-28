@@ -29,7 +29,7 @@ the server confirms it.
 | Identity | `users` | All accounts: role, status, bcrypt hash, encrypted mobile/email + blind indexes, `token_version` for JWT revocation, `must_change_password` | FR-1, FR-2, FR-29 |
 | | `passengers` | Encrypted NIC + blind index, bcrypt pass key, failed-attempt lockout | FR-1, FR-13 |
 | | `bus_owners` | Business details and approval status (`pending/approved/rejected/suspended`) | FR-26 |
-| | `crew_members` | Conductors and drivers created by an owner; a driver needs a licence number | FR-22 |
+| | `crew_members` | Conductors and drivers created by an owner; a driver needs a licence number; `removed_at` is set when the owner removes them (soft remove, the row is kept for tickets and audit) | FR-22 |
 | | `otp_codes` | Hashed OTPs for registration and password reset, with expiry and attempt count | FR-1, FR-2 |
 | Wallet | `wallets` | `balance`, `held_balance` (available = balance − held) | FR-3, FR-5 |
 | | `wallet_transactions` | Immutable ledger: `topup`, `fare`, `hold`, `hold_release`, `refund`, `adjustment`, each with `balance_after`/`held_after` | FR-6, FR-12 |

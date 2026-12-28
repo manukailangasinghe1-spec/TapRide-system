@@ -41,6 +41,18 @@ export default function CrewPage() {
     }
   };
 
+  const removeCrew = async (c: Crew) => {
+    if (!window.confirm(`Remove ${c.full_name}? They will no longer be able to sign in and their bus assignments will end. Past tickets and reports are kept.`)) return;
+    setError(null);
+    try {
+      await api.post(`/api/v1/owner/crew/${c.id}/remove`);
+      crew.reload();
+      buses.reload();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
   const endAssignment = async (assignmentId: number) => {
     setError(null);
     try {
@@ -79,7 +91,8 @@ export default function CrewPage() {
                     </Td>
                     <Td className="whitespace-nowrap text-right">
                       <Button size="sm" variant="secondary" disabled={!approved} onClick={() => setAssigning(c)}>Assign</Button>{' '}
-                      <Button size="sm" variant="ghost" disabled={!approved} onClick={() => resetPassword(c)}>Reset password</Button>
+                      <Button size="sm" variant="ghost" disabled={!approved} onClick={() => resetPassword(c)}>Reset password</Button>{' '}
+                      <Button size="sm" variant="ghost" disabled={!approved} onClick={() => removeCrew(c)}>Remove</Button>
                     </Td>
                   </tr>
                 );

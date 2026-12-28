@@ -502,6 +502,9 @@ class CrewMember(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # Soft remove: set when the owner removes the crew member. The row is kept because
+    # cash tickets and journeys reference it.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship(back_populates="crew")
 
