@@ -270,6 +270,14 @@ class BusOwner(TimestampMixin, Base):
     review_note: Mapped[str | None] = mapped_column(Text)
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Payout bank details entered by the owner. The account number is stored encrypted
+    # (AES-256-GCM like other PII); only the last four digits are kept in the clear for display.
+    bank_name: Mapped[str | None] = mapped_column(Text)
+    bank_branch: Mapped[str | None] = mapped_column(Text)
+    account_holder_name: Mapped[str | None] = mapped_column(Text)
+    account_number_enc: Mapped[str | None] = mapped_column(Text)
+    account_last4: Mapped[str | None] = mapped_column(String(4))
+    bank_details_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship(back_populates="owner", foreign_keys=[user_id])
     buses: Mapped[list[Bus]] = relationship(back_populates="owner")
@@ -846,3 +854,6 @@ class Settlement(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(Text, nullable=False)
     gateway_reference: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # Bank receipt / transfer reference recorded by the administrator after paying the owner.
+    bank_receipt_number: Mapped[str | None] = mapped_column(Text)
+    receipt_recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
