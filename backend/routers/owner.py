@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from deps import AppError, OwnerCtx, approved_owner, current_owner, db_session
 from models import Bus, CrewAssignment, CrewMember, Journey, Route
 from security import decrypt_pii, generate_temporary_password, hash_password, mask_mobile
-from services import accounts, audit, fares, gps, qr, reports
+from services import accounts, audit, bank_details, fares, gps, qr, reports
 
 router = APIRouter(prefix="/api/v1/owner", tags=["owner"])
 
@@ -171,6 +171,34 @@ def regenerate_static_qr(bus_id: int, ctx: OwnerCtx = Depends(approved_owner),
                  details=f"{bus.plate_number} printed QR codes replaced (v{bus.static_qr_version})")
     db.commit()
     return {"static_qr_version": bus.static_qr_version}
+
+
+# ------------------------------------------------------------------ bank details
+
+
+class BankDetailsBody(BaseModel):
+    bank_name: str = Field(max_length=100)
+    bank_branch: str = Field(max_length=100)
+    account_holder_name: str = Field(max_length=100)
+    account_number: str = Field(max_length=40)
+
+
+@router.get("/bank-details")
+def get_bank_details(ctx: OwnerCtx = Depends(current_owner)) -> dict:
+    """Payout bank details of the signed-in owner (account number masked)."""
+    return bank_details.owner_view(ctx.owner)
+
+
+@router.put("/bank-details")
+def save_bank_details(body: BankDetailsBody, ctx: OwnerCtx = Depends(current_owner),
+                      db: Session = Depends(db_session)) -> dict:
+    bank_details.save(ctx.owner, body.bank_name, body.bank_branch, body.account_holder_name,
+                      body.account_number)
+    # The audit entry never contains the account number.
+    audit.record(db, ctx.user, "owner.bank_details_updated", "bus_owner", ctx.owner.id,
+                 category="security", details=f"Bank details saved ({ctx.owner.bank_name}, {bank_details.masked(ctx.owner)})")
+    db.commit()
+    return bank_details.owner_view(ctx.owner)
 
 
 # ------------------------------------------------------------------ crew
