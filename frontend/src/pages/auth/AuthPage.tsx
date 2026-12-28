@@ -63,7 +63,7 @@ export default function AuthPage({ mode }: { mode: AuthMode }) {
   }
   if (mode === 'forgot') {
     return (
-      <Shell title="Reset password" subtitle="We send a one-time code to your mobile number">
+      <Shell title="Reset password" subtitle="We send a one-time code to the email on your account">
         <ForgotFlow onDone={() => navigate('/login', { replace: true, state: null })} />
       </Shell>
     );
@@ -118,7 +118,7 @@ function DevOtpNote({ otp }: { otp?: string }) {
   if (!otp) return null;
   return (
     <Alert tone="warning">
-      Development mode: no SMS gateway is configured, so the code is shown here: <b className="font-mono">{otp}</b>
+      Development mode: verification code shown here for testing: <b className="font-mono">{otp}</b>
     </Alert>
   );
 }
@@ -140,8 +140,12 @@ function RegisterFlow({ owner, onVerified }: { owner: boolean; onVerified: (r: L
       setError('Passwords do not match.');
       return;
     }
-    if (owner && !form.email.trim()) {
-      setError('Email is required for bus owners (approval and settlement notices).');
+    if (!form.email.trim()) {
+      setError(
+        owner
+          ? 'Email is required for bus owners (verification code, approval and settlement notices).'
+          : 'Email is required to receive your verification code.'
+      );
       return;
     }
     setBusy(true);
@@ -192,7 +196,7 @@ function RegisterFlow({ owner, onVerified }: { owner: boolean; onVerified: (r: L
   if (step === 'otp') {
     return (
       <form onSubmit={verify} className="space-y-4">
-        <p className="text-sm text-[#4f5b71]">Enter the 6-digit code sent to <b>{form.mobile}</b>. It expires in 5 minutes.</p>
+        <p className="text-sm text-[#4f5b71]">Enter the 6-digit code sent to <b>{form.email || form.mobile}</b>. It expires in 5 minutes.</p>
         <DevOtpNote otp={otp?.dev_otp} />
         <Alert tone="error">{error}</Alert>
         <Alert tone="success">{info}</Alert>
@@ -216,7 +220,7 @@ function RegisterFlow({ owner, onVerified }: { owner: boolean; onVerified: (r: L
         <Field label="Mobile number"><Input required inputMode="tel" placeholder="07X XXX XXXX" value={form.mobile} onChange={set('mobile')} autoComplete="tel" /></Field>
         <Field label="NIC number" hint="Old (9 digits + V/X) or new (12 digits)"><Input required value={form.nic} onChange={set('nic')} /></Field>
       </div>
-      <Field label={owner ? 'Email' : 'Email (optional, for receipts)'}><Input type="email" value={form.email} onChange={set('email')} autoComplete="email" /></Field>
+      <Field label="Email" hint={owner ? 'Verification code, approval and settlement notices are sent here' : 'Your verification code and receipts are sent here'}><Input type="email" required value={form.email} onChange={set('email')} autoComplete="email" /></Field>
       {owner && (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Business name"><Input required value={form.business_name} onChange={set('business_name')} /></Field>
@@ -283,14 +287,14 @@ function ForgotFlow({ onDone }: { onDone: () => void }) {
     return (
       <form onSubmit={start} className="space-y-4">
         <Alert tone="error">{error}</Alert>
-        <Field label="Registered mobile number"><Input inputMode="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} /></Field>
+        <Field label="Registered mobile number" hint="The 6-digit code is sent to the email address linked to this account."><Input inputMode="tel" value={mobile} onChange={(e) => setMobile(e.target.value)} /></Field>
         <Button type="submit" size="lg" className="w-full" busy={busy} disabled={!mobile.trim()}>Send code</Button>
       </form>
     );
   }
   return (
     <form onSubmit={finish} className="space-y-4">
-      <p className="text-sm text-[#4f5b71]">If <b>{mobile}</b> is registered, a 6-digit code was sent to it.</p>
+      <p className="text-sm text-[#4f5b71]">If <b>{mobile}</b> is registered with an email address, a 6-digit code was sent to it.</p>
       <DevOtpNote otp={otp.dev_otp} />
       <Alert tone="error">{error}</Alert>
       <Field label="Code"><Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></Field>

@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from config import get_settings
 from database import get_session_factory
 from models import EmailNotification, User
+from security import decrypt_pii
 from services import settings_store
 
 logger = logging.getLogger("tapride.notifications")
@@ -46,7 +47,7 @@ def queue_email(
     if kind == "password_changed" and not settings_store.get(db, "notifications.securityAlerts"):
         return None
 
-    to = recipient or (user.email if user else None)
+    to = recipient or (decrypt_pii(user.email_enc) if user else None)
     note = EmailNotification(
         user_id=user.id if user else None,
         kind=kind,
@@ -119,6 +120,8 @@ def _send(note: EmailNotification) -> str:
         note.status = "sent"
         note.sent_at = datetime.now(timezone.utc)
         note.last_error = None
+        if note.kind == "otp":
+            note.html_body = "<p>One-time verification code redacted after delivery.</p>"
         try:
             note.provider_message_id = response.json().get("messageId")
         except ValueError:

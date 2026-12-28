@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
 import { errorText } from '../../lib/api';
 import type { RouteInfo } from '../../lib/types';
-import { Alert, Button, Select } from '../../components/ui';
+import { Alert, Badge, Button, Select } from '../../components/ui';
 import { activeStages, setCurrentStage } from './useConductor';
 
 /** The conductor marks the stage the bus is at; it is encoded in the dynamic Entry/Exit QR. */
-export default function StageSelector({ route, currentStageId, onChanged }: {
-  route: RouteInfo; currentStageId: number | null; onChanged: (stageId: number) => void;
+export default function StageSelector({ route, currentStageId, stageSource, onChanged }: {
+  route: RouteInfo;
+  currentStageId: number | null;
+  stageSource?: 'manual' | 'gps' | null;
+  onChanged: (stageId: number) => void;
 }) {
   const stages = activeStages(route);
   const [busy, setBusy] = useState(false);
@@ -29,7 +32,12 @@ export default function StageSelector({ route, currentStageId, onChanged }: {
 
   return (
     <div>
-      <p className="mb-1.5 flex items-center gap-1 text-xs font-bold text-[#3c4860]"><MapPin className="h-3.5 w-3.5" /> Current stage</p>
+      <p className="mb-1.5 flex items-center gap-2 text-xs font-bold text-[#3c4860]">
+        <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" /> Current stage</span>
+        {currentStageId && stageSource && (
+          <Badge color={stageSource === 'gps' ? 'green' : 'slate'}>{stageSource === 'gps' ? 'GPS' : 'Manual'}</Badge>
+        )}
+      </p>
       <div className="flex items-center gap-2">
         <Button variant="secondary" aria-label="Previous stage" title="Move the bus back to the previous stage" disabled={busy || index <= 0} onClick={() => change(stages[index - 1].id)}>
           <ChevronLeft className="h-4 w-4" />

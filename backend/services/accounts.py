@@ -57,12 +57,12 @@ def _check_password(password: str) -> None:
         raise AppError(422, PASSWORD_RULE)
 
 
-def _assert_unique(db: Session, mobile_hash: str, nic_hash: str | None, email: str | None) -> None:
+def _assert_unique(db: Session, mobile_hash: str, nic_hash: str | None, email_hash: str | None) -> None:
     if db.scalar(select(User.id).where(User.mobile_hash == mobile_hash)):
         raise AppError(409, "An account with this mobile number already exists.")
     if nic_hash and db.scalar(select(User.id).where(User.nic_hash == nic_hash)):
         raise AppError(409, "An account with this NIC number already exists.")
-    if email and db.scalar(select(User.id).where(User.email == email)):
+    if email_hash and db.scalar(select(User.id).where(User.email_hash == email_hash)):
         raise AppError(409, "An account with this email address already exists.")
 
 
@@ -86,7 +86,8 @@ def build_user(
     email_n = _clean_email(email)
     mobile_hash = blind_index(mobile_n, "mobile")
     nic_hash = blind_index(nic_n, "nic") if nic_n else None
-    _assert_unique(db, mobile_hash, nic_hash, email_n)
+    email_hash = blind_index(email_n, "email") if email_n else None
+    _assert_unique(db, mobile_hash, nic_hash, email_hash)
     user = User(
         role=role,
         full_name=_clean_name(full_name),
@@ -94,7 +95,8 @@ def build_user(
         mobile_hash=mobile_hash,
         nic_enc=encrypt_pii(nic_n) if nic_n else None,
         nic_hash=nic_hash,
-        email=email_n,
+        email_enc=encrypt_pii(email_n) if email_n else None,
+        email_hash=email_hash,
         password_hash=hash_password(password),
         status=status,
         must_change_password=must_change_password,
@@ -137,7 +139,26 @@ def issue_otp(db: Session, user: User, purpose: str) -> str:
         )
     )
     db.flush()
-    # No SMS gateway is specified in the SRS; see README "OTP delivery".
+    if user.email_enc:
+        minutes = max(1, settings.otp_ttl_seconds // 60)
+        if purpose == "password_reset":
+            subject = "Your TapRide password reset code"
+            intro = "Use the code below to reset your TapRide password:"
+            note = "If you did not request a password reset, you can safely ignore this email."
+        else:
+            subject = "Your TapRide verification code"
+            intro = "Use the code below to verify your TapRide account:"
+            note = "If you did not create a TapRide account, you can safely ignore this email."
+        body_html = (
+            f"<p>Hi {notifications.esc(user.full_name)},</p>"
+            f"<p>{intro}</p>"
+            "<p style=\"font-size:28px;font-weight:bold;letter-spacing:6px;"
+            f"margin:18px 0;color:#14213d\">{notifications.esc(code)}</p>"
+            f"<p>This code expires in {minutes} minutes. Do not share it with anyone.</p>"
+            f"<p style=\"color:#6e7a91;font-size:13px\">{note}</p>"
+        )
+        notifications.queue_email(db, user, "otp", subject, body_html)
+    # Also log in non-production as a fallback when no email or Brevo key is set.
     if not settings.is_production:
         logger.info("OTP for %s (%s): %s", mask_mobile(decrypt_pii(user.mobile_enc)), purpose, code)
     return code
@@ -159,7 +180,7 @@ def verify_otp(db: Session, user: User, purpose: str, code: str) -> None:
     if otp.code_hash != hash_otp((code or "").strip(), user.id, purpose):
         otp.attempts += 1
         db.commit()
-        raise AppError(400, "Incorrect code. Check the SMS and try again.")
+        raise AppError(400, "Incorrect code. Check your email and try again.")
     otp.consumed_at = now
 
 
@@ -250,7 +271,7 @@ def login(db: Session, identifier: str, password: str) -> tuple[User, str, datet
     identifier = (identifier or "").strip()
     user: User | None
     if "@" in identifier:
-        user = db.scalar(select(User).where(User.email == identifier.lower()))
+        user = db.scalar(select(User).where(User.email_hash == blind_index(identifier.lower(), "email")))
     else:
         user = find_by_mobile(db, identifier)
     if user is None:
@@ -259,7 +280,7 @@ def login(db: Session, identifier: str, password: str) -> tuple[User, str, datet
     if not verify_password(password, user.password_hash):
         raise AppError(401, "Incorrect mobile number/email or password.")
     if user.status == "pending_verification":
-        raise AppError(403, "Verify your mobile number with the OTP before signing in.")
+        raise AppError(403, "Verify your account with the OTP before signing in.")
     if user.status == "suspended":
         raise AppError(403, "This account is suspended. Contact TapRide support.")
     user.last_login_at = datetime.now(timezone.utc)
@@ -270,6 +291,11 @@ def login(db: Session, identifier: str, password: str) -> tuple[User, str, datet
 
 def refresh(user: User) -> tuple[str, datetime]:
     return create_access_token(user.id, user.role, user.token_version)
+
+
+def logout(db: Session, user: User) -> None:
+    user.token_version += 1
+    db.commit()
 
 
 def change_password(db: Session, user: User, current: str, new: str) -> tuple[str, datetime]:
@@ -311,11 +337,11 @@ def finish_password_reset(db: Session, mobile: str, code: str, new_password: str
     user.must_change_password = False
     user.token_version += 1
     audit.record(db, user, "user.password_reset", "user", user.id, category="security",
-                 details="Password reset with mobile OTP")
+                 details="Password reset with OTP")
     notifications.queue_email(
         db, user, "password_changed", "Your TapRide password was reset",
-        f"<p>Hi {notifications.esc(user.full_name)},</p><p>Your password was reset using a mobile "
-        "OTP. If this was not you, contact TapRide support immediately.</p>",
+        f"<p>Hi {notifications.esc(user.full_name)},</p><p>Your password was reset using a one-time "
+        "verification code. If this was not you, contact TapRide support immediately.</p>",
     )
     db.commit()
 
@@ -328,7 +354,7 @@ def profile(db: Session, user: User) -> dict:
         "id": user.id,
         "role": user.role,
         "full_name": user.full_name,
-        "email": user.email,
+        "email": decrypt_pii(user.email_enc),
         "mobile": mask_mobile(decrypt_pii(user.mobile_enc)),
         "nic": mask_nic(decrypt_pii(user.nic_enc)),
         "status": user.status,

@@ -1,16 +1,18 @@
 import { Link } from 'react-router-dom';
-import { QrCode, ScanLine, Ticket } from 'lucide-react';
+import { LocateFixed, QrCode, ScanLine, Ticket } from 'lucide-react';
 import { api } from '../../lib/api';
 import { dateTime, rs, timeOnly } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
 import type { JourneyPayload } from '../../lib/types';
 import { Alert, Badge, Button, Card, Empty, Loadable, PageHeader, Stat, StatusBadge } from '../../components/ui';
 import StageSelector from './StageSelector';
-import { useConductorDashboard, type Activity } from './useConductor';
+import { useConductorLive, type Activity } from './useConductor';
+import { gpsStatusMeta } from './useGpsTracker';
 
 export default function ConductorHome() {
-  const dash = useConductorDashboard();
+  const { dash, gps } = useConductorLive();
   const open = useApi(() => api.get<{ items: (JourneyPayload & { passenger: string })[] }>('/api/v1/conductor/open-journeys'));
+  const gpsBadge = gpsStatusMeta(gps.state, gps.lastReport?.accuracy_m ?? dash.data?.bus?.last_gps_accuracy_m);
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
@@ -25,7 +27,33 @@ export default function ConductorHome() {
               actions={<Button variant="secondary" size="sm" onClick={() => { dash.reload(); open.reload(); }}>Refresh</Button>}
             />
             <Card>
-              <StageSelector route={d.route} currentStageId={d.bus.current_stage_id} onChanged={() => dash.reload()} />
+              <StageSelector
+                route={d.route}
+                currentStageId={d.bus.current_stage_id}
+                stageSource={d.bus.current_stage_source}
+                onChanged={() => dash.reload()}
+              />
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f5f8fd] px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <LocateFixed className="h-4 w-4 text-[#2156e8]" />
+                  <span className="font-bold text-[#3c4860]">Auto Stage (GPS)</span>
+                  <Badge color={gpsBadge.color}>{gpsBadge.label}</Badge>
+                  {gps.lastReport?.nearest_stage_name && gps.lastReport.distance_m !== null && (
+                    <span className="text-[#6e7a91]">
+                      Nearest: {gps.lastReport.nearest_stage_name} ({Math.round(gps.lastReport.distance_m)} m)
+                    </span>
+                  )}
+                  {(gps.lastReport?.last_location_at ?? d.bus.last_location_at) && (
+                    <span className="text-[#6e7a91]">
+                      Updated {timeOnly((gps.lastReport?.last_location_at ?? d.bus.last_location_at)!)}
+                    </span>
+                  )}
+                </div>
+                <Button size="sm" variant={gps.enabled ? 'secondary' : 'primary'} onClick={() => gps.setEnabled(!gps.enabled)}>
+                  {gps.enabled ? 'Turn GPS off' : 'Enable GPS'}
+                </Button>
+              </div>
+              {gps.error && <Alert tone="warning" className="mt-2">{gps.error}</Alert>}
               <div className="mt-4 grid gap-2 sm:grid-cols-3">
                 <Link to="/conductor/bus-qr"><Button className="w-full"><QrCode className="h-4 w-4" /> Show Entry/Exit QR</Button></Link>
                 <Link to="/conductor/assist"><Button variant="secondary" className="w-full"><ScanLine className="h-4 w-4" /> Assist passenger</Button></Link>

@@ -57,6 +57,10 @@ export interface RequestOptions {
   /** Return the raw Response (CSV / SVG downloads). */
   raw?: boolean;
   signal?: AbortSignal;
+  /** Override the Authorization bearer token for this request (e.g. logout). */
+  bearerToken?: string;
+  /** Do not notify unauthorized listeners if the server responds 401. */
+  skipUnauthorized?: boolean;
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -84,7 +88,7 @@ async function errorMessage(response: Response): Promise<string> {
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new OfflineError();
   const headers: Record<string, string> = { Accept: 'application/json' };
-  const token = getToken();
+  const token = options.bearerToken ?? getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   let body: BodyInit | undefined;
   if (options.body !== undefined) {
@@ -107,7 +111,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
   if (!response.ok) {
     const message = await errorMessage(response);
-    if (response.status === 401 && token) unauthorizedListeners.forEach((fn) => fn());
+    if (response.status === 401 && token && !options.skipUnauthorized) unauthorizedListeners.forEach((fn) => fn());
     throw new ApiError(response.status, message);
   }
   if (options.raw) return response as unknown as T;
