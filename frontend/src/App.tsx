@@ -37,6 +37,13 @@ import PayoutsPage from './pages/admin/PayoutsPage'
 import NotificationsPage from './pages/admin/NotificationsPage'
 import AdminSettingsPage from './pages/AdminSettingsPage'
 
+function HomeRoute() {
+  const { user, checking } = useAuth()
+  if (checking) return <Spinner />
+  if (user) return <Navigate to={user.must_change_password ? '/change-password' : ROLE_HOME[user.role]} replace />
+  return <LandingPage />
+}
+
 function ChangePasswordRoute() {
   const { user, checking } = useAuth()
   if (checking) return <Spinner />
@@ -59,7 +66,7 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<LandingPage />} />
+          <Route path="/" element={<HomeRoute />} />
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
           <Route path="/register/owner" element={<AuthPage mode="register-owner" />} />
