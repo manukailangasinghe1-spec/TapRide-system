@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from deps import AppError, OwnerCtx, approved_owner, current_owner, db_session
 from models import Bus, CrewAssignment, CrewMember, Journey, Route
 from security import decrypt_pii, generate_temporary_password, hash_password, mask_mobile
-from services import accounts, audit, bank_details, fares, gps, qr, reports
+from services import accounts, audit, bank_details, fares, gps, qr, reports, settlements
 
 router = APIRouter(prefix="/api/v1/owner", tags=["owner"])
 
@@ -409,6 +409,12 @@ def transaction_report(
         return Response(content=csv_text, media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     return data
+
+
+@router.get("/payouts")
+def list_payouts(ctx: OwnerCtx = Depends(current_owner), db: Session = Depends(db_session)) -> dict:
+    """Payout batches recorded for this owner, newest first, with the bank receipt number."""
+    return {"items": settlements.owner_payouts(db, ctx.owner.id)}
 
 
 @router.get("/reports/settlement")
