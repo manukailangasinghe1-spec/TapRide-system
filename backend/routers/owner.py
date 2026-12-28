@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
@@ -189,6 +189,7 @@ def _crew_payload(db: Session, crew: CrewMember) -> dict:
         "role": crew.crew_role,
         "license_number": crew.license_number,
         "status": user.status,
+        "removed_at": crew.removed_at.isoformat() if crew.removed_at else None,
         "must_change_password": user.must_change_password,
         "assignments": [{"id": a.id, "bus_id": a.bus_id, "plate_number": a.bus.plate_number,
                          "assigned_from": a.assigned_from.isoformat(),
@@ -198,8 +199,12 @@ def _crew_payload(db: Session, crew: CrewMember) -> dict:
 
 
 @router.get("/crew")
-def list_crew(ctx: OwnerCtx = Depends(current_owner), db: Session = Depends(db_session)) -> dict:
-    rows = db.scalars(select(CrewMember).where(CrewMember.owner_id == ctx.owner.id).order_by(CrewMember.id)).all()
+def list_crew(include_removed: bool = Query(default=False), ctx: OwnerCtx = Depends(current_owner),
+              db: Session = Depends(db_session)) -> dict:
+    query = select(CrewMember).where(CrewMember.owner_id == ctx.owner.id)
+    if not include_removed:
+        query = query.where(CrewMember.removed_at.is_(None))
+    rows = db.scalars(query.order_by(CrewMember.id)).all()
     return {"items": [_crew_payload(db, c) for c in rows]}
 
 
@@ -238,6 +243,8 @@ def reset_crew_password(crew_id: int, ctx: OwnerCtx = Depends(approved_owner),
     crew = db.get(CrewMember, crew_id)
     if crew is None or crew.owner_id != ctx.owner.id:
         raise AppError(404, "Crew member not found.")
+    if crew.removed_at is not None:
+        raise AppError(409, "This crew member has been removed.")
     temp = generate_temporary_password()
     crew.user.password_hash = hash_password(temp)
     crew.user.must_change_password = True
@@ -246,6 +253,38 @@ def reset_crew_password(crew_id: int, ctx: OwnerCtx = Depends(approved_owner),
                  details=f"Temporary password issued to {crew.user.full_name}")
     db.commit()
     return {"temporary_password": temp}
+
+
+@router.post("/crew/{crew_id}/remove")
+def remove_crew(crew_id: int, ctx: OwnerCtx = Depends(approved_owner),
+                db: Session = Depends(db_session)) -> dict:
+    """Soft remove a conductor/driver.
+
+    The row is kept because cash tickets (ON DELETE RESTRICT), journeys and the audit log refer to it.
+    The account can no longer sign in, running sessions stop, and bus assignments end.
+    """
+    crew = db.get(CrewMember, crew_id)
+    if crew is None or crew.owner_id != ctx.owner.id:
+        raise AppError(404, "Crew member not found.")
+    if crew.removed_at is not None:
+        raise AppError(409, "This crew member has already been removed.")
+    today = reports.today_local()
+    ended = 0
+    for a in db.scalars(select(CrewAssignment).where(CrewAssignment.crew_id == crew.id)).all():
+        if a.assigned_to is not None and a.assigned_to < today:
+            continue  # already finished, keep as history
+        if a.assigned_from > today:
+            db.delete(a)  # never started
+        else:
+            a.assigned_to = today
+        ended += 1
+    crew.removed_at = datetime.now(timezone.utc)
+    crew.user.status = "suspended"
+    crew.user.token_version += 1  # revoke active sessions
+    audit.record(db, ctx.user, "crew.removed", "crew_member", crew.id, category="fleet",
+                 details=f"{crew.user.full_name} ({crew.crew_role}) removed; {ended} assignment(s) ended")
+    db.commit()
+    return {"status": "removed"}
 
 
 class AssignmentBody(BaseModel):
@@ -263,6 +302,8 @@ def assign_crew(body: AssignmentBody, ctx: OwnerCtx = Depends(approved_owner),
     crew = db.get(CrewMember, body.crew_id)
     if crew is None or crew.owner_id != ctx.owner.id:
         raise AppError(404, "Crew member not found.")
+    if crew.removed_at is not None:
+        raise AppError(409, "This crew member has been removed.")
     bus = _owned_bus(db, ctx, body.bus_id)
     if bus.status in {"rejected", "suspended"}:
         raise AppError(409, f"Cannot assign crew to a {bus.status} bus.")
