@@ -179,3 +179,60 @@ def test_owner_registration_pending_until_admin_approves(client, world):
         "route_id": world["route"].id})
     assert r.status_code == 201, r.text
     assert r.json()["status"] == "pending"
+
+
+def test_otp_sent_via_brevo_email_and_redacted_after_delivery(client, db, monkeypatch):
+    import httpx
+    from sqlalchemy import select
+
+    from config import get_settings
+    from models import EmailNotification
+
+    sent_payloads: list[dict] = []
+
+    class FakeResp:
+        status_code = 201
+        text = '{"messageId": "msg-otp-1"}'
+
+        @staticmethod
+        def json():
+            return {"messageId": "msg-otp-1"}
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        sent_payloads.append({"url": url, "json": json})
+        return FakeResp()
+
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-test-key")
+    monkeypatch.setenv("EMAIL_SENDER_ADDRESS", "noreply@example.com")
+    monkeypatch.setattr(httpx, "post", fake_post)
+    get_settings.cache_clear()
+    try:
+        r = client.post("/api/v1/auth/register", json={
+            "full_name": "Email Otp User", "mobile": "0778888888", "nic": "199288888888",
+            "email": "otpuser@example.com", "password": PASSWORD})
+        assert r.status_code == 201, r.text
+        otp = r.json()["dev_otp"]
+        assert len(sent_payloads) == 1
+        assert sent_payloads[0]["url"].endswith("/v3/smtp/email")
+        assert sent_payloads[0]["json"]["to"] == [{"email": "otpuser@example.com"}]
+        assert otp in sent_payloads[0]["json"]["htmlContent"]
+
+        # Delivered OTP email body is redacted so the code is not stored in plaintext
+        note = db.scalar(select(EmailNotification).where(EmailNotification.kind == "otp"))
+        assert note is not None and note.status == "sent"
+        assert otp not in note.html_body
+
+        # Verify registration then test forgot password email OTP
+        r = client.post("/api/v1/auth/verify-otp", json={"mobile": "0778888888", "code": otp})
+        assert r.status_code == 200, r.text
+
+        r = client.post("/api/v1/auth/password/forgot", json={"mobile": "0778888888"})
+        assert r.status_code == 200, r.text
+        reset_otp = r.json()["dev_otp"]
+        assert len(sent_payloads) == 2
+        assert reset_otp in sent_payloads[1]["json"]["htmlContent"]
+        assert "reset" in sent_payloads[1]["json"]["subject"].lower()
+    finally:
+        monkeypatch.setenv("BREVO_API_KEY", "")
+        monkeypatch.setenv("EMAIL_SENDER_ADDRESS", "")
+        get_settings.cache_clear()
