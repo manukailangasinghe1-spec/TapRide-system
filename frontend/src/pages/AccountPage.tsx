@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth';
 import { ROLE_HOME, ROLE_LABEL, type LoginResponse } from '../lib/types';
 import { Alert, Button, Card, Field, PageHeader, PasswordInput } from '../components/ui';
 import ConnectionBanner from '../components/ConnectionBanner';
+import BankDetailsCard from '../features/owner-bank/BankDetailsCard';
 
 export function ChangePasswordForm({ forced = false }: { forced?: boolean }) {
   const { acceptSession, user } = useAuth();
@@ -84,10 +85,12 @@ export function ProfileDetails() {
 }
 
 export default function AccountPage() {
+  const { user } = useAuth();
   return (
     <div className="max-w-3xl space-y-5">
       <PageHeader title="Account" subtitle="Mobile and NIC are shown masked; they are stored encrypted." />
       <Card title="Profile"><ProfileDetails /></Card>
+      {user?.role === 'owner' && <BankDetailsCard />}
       <Card title="Change password"><ChangePasswordForm /></Card>
     </div>
   );
