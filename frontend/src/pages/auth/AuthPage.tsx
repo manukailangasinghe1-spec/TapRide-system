@@ -4,7 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { ApiError, api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { ROLE_HOME, type LoginResponse, type OtpResponse } from '../../lib/types';
-import { Alert, Button, Field, Input } from '../../components/ui';
+import { Alert, Button, Field, Input, PasswordInput } from '../../components/ui';
 import ConnectionBanner from '../../components/ConnectionBanner';
 
 export type AuthMode = 'login' | 'register' | 'register-owner' | 'forgot';
@@ -144,7 +144,7 @@ function LoginForm({ onSubmit }: { onSubmit: (identifier: string, password: stri
         <Input autoComplete="username" inputMode="email" required value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="07X XXX XXXX" />
       </Field>
       <Field label="Password">
-        <Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        <PasswordInput autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>
       <Button type="submit" className="w-full" size="lg" busy={busy} disabled={!identifier || !password}>Sign in</Button>
     </form>
@@ -297,8 +297,8 @@ function RegisterFlow({ owner, onVerified }: { owner: boolean; onVerified: (r: L
           <Field label="Business registration no. (optional)"><Input value={form.brn} onChange={set('brn')} /></Field>
         </div>
       )}
-      <Field label="Password" hint={PASSWORD_HINT}><Input type="password" required value={form.password} onChange={set('password')} autoComplete="new-password" /></Field>
-      <Field label="Confirm password"><Input type="password" required value={form.confirm} onChange={set('confirm')} autoComplete="new-password" /></Field>
+      <Field label="Password" hint={PASSWORD_HINT}><PasswordInput required value={form.password} onChange={set('password')} autoComplete="new-password" /></Field>
+      <Field label="Confirm password"><PasswordInput required value={form.confirm} onChange={set('confirm')} autoComplete="new-password" /></Field>
       <p className="text-xs text-[#6e7a91]">Your mobile number and NIC are stored encrypted and are only used to identify your account.</p>
       <Button type="submit" size="lg" className="w-full" busy={busy}>Send verification code</Button>
     </form>
@@ -368,8 +368,8 @@ function ForgotFlow({ onDone }: { onDone: () => void }) {
       <DevOtpNote otp={otp.dev_otp} />
       <Alert tone="error">{error}</Alert>
       <Field label="Code"><Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></Field>
-      <Field label="New password" hint={PASSWORD_HINT}><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></Field>
-      <Field label="Confirm new password"><Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" /></Field>
+      <Field label="New password" hint={PASSWORD_HINT}><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></Field>
+      <Field label="Confirm new password"><PasswordInput value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" /></Field>
       <Button type="submit" size="lg" className="w-full" busy={busy} disabled={code.length !== 6 || !password}>Change password</Button>
     </form>
   );

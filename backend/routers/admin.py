@@ -37,6 +37,7 @@ from security import (
 )
 from services import (
     audit,
+    bank_details,
     fares,
     gps,
     journeys as journey_svc,
@@ -517,6 +518,8 @@ def set_user_status(user_id: int, body: UserStatusBody, admin: User = Depends(cu
         raise AppError(409, "You cannot change your own account status.")
     if user.status == "pending_verification" and body.status == "active":
         raise AppError(409, "This account has not completed email verification.")
+    if body.status == "active" and user.crew is not None and user.crew.removed_at is not None:
+        raise AppError(409, "This crew member was removed by the bus owner and cannot be reactivated.")
     if user.status == "suspended" and body.status == "active" and user.role == "passenger" and user.passenger is None:
         raise AppError(409, "This passenger never completed email verification and has no wallet.")
     before = user.status
@@ -687,19 +690,41 @@ def retry_notification(notification_id: int, admin: User = Depends(current_admin
 class DisburseBody(BaseModel):
     owner_id: int
     gross_amount: float = Field(gt=0)
-    bank_account: str = Field(min_length=4, max_length=40)
     period_month: str = Field(pattern=r"^\d{4}-\d{2}$")
 
 
 @router.post("/settlements/disburse", status_code=201)
 def disburse(body: DisburseBody, admin: User = Depends(current_admin), db: Session = Depends(db_session)) -> dict:
     return settlements.disburse_settlement(db, admin, body.owner_id, body.gross_amount,
-                                           body.bank_account, body.period_month)
+                                           body.period_month)
+
+
+class ReceiptBody(BaseModel):
+    bank_receipt_number: str = Field(min_length=4, max_length=60)
+
+
+@router.post("/settlements/{settlement_id}/receipt")
+def record_receipt(settlement_id: int, body: ReceiptBody, admin: User = Depends(current_admin),
+                   db: Session = Depends(db_session)) -> dict:
+    return settlements.record_receipt(db, admin, settlement_id, body.bank_receipt_number)
 
 
 @router.get("/settlements/tax-report")
 def tax_report(period_month: str, admin: User = Depends(current_admin), db: Session = Depends(db_session)) -> dict:
     return settlements.generate_tax_report(db, period_month)
+
+
+@router.get("/owners/{owner_id}/bank-details")
+def owner_bank_details(owner_id: int, admin: User = Depends(current_admin),
+                       db: Session = Depends(db_session)) -> dict:
+    """Payout bank details of an operator, shown to the administrator when recording a payout."""
+    owner = db.get(BusOwner, owner_id)
+    if owner is None:
+        raise AppError(404, "Operator not found.")
+    audit.record(db, admin, "owner.bank_details_viewed", "bus_owner", owner.id, category="security",
+                 details=f"Bank details of {owner.business_name} viewed")
+    db.commit()
+    return bank_details.admin_view(owner)
 
 
 @router.get("/owners/{owner_id}/settlement")

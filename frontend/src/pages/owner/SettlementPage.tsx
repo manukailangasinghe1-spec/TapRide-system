@@ -3,6 +3,8 @@ import { Printer } from 'lucide-react';
 import { api } from '../../lib/api';
 import { dateOnly, dateTime, rs, todayLocal } from '../../lib/format';
 import { useApi } from '../../lib/hooks';
+import BankDetailsCard from '../../features/owner-bank/BankDetailsCard';
+import OwnerPayoutsCard from '../../features/owner-bank/OwnerPayoutsCard';
 import { Alert, Button, Card, Field, Input, Loadable, PageHeader, Stat, Table, Tabs, Td } from '../../components/ui';
 
 export interface SettlementTotals {
@@ -40,6 +42,8 @@ export default function SettlementPage() {
         <Field label="Any date in the period" className="max-w-xs"><Input type="date" value={anchor} onChange={(e) => setAnchor(e.target.value)} /></Field>
       </Card>
       <Loadable state={state}>{(s) => <SettlementView s={s} />}</Loadable>
+      <BankDetailsCard />
+      <OwnerPayoutsCard />
     </div>
   );
 }
