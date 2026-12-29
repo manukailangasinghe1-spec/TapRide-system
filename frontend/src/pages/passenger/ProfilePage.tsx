@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorText } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { Alert, Button, Card, Field, Input, PageHeader } from '../../components/ui';
+import { Alert, Button, Card, Field, PageHeader, PasswordInput } from '../../components/ui';
 import { ChangePasswordForm, ProfileDetails } from '../AccountPage';
 
 export default function ProfilePage() {
@@ -47,8 +47,8 @@ export default function ProfilePage() {
       >
         <p className="mb-3 text-sm">Status: <b>{user?.passenger?.has_pass_key ? 'Pass key set' : 'Not set'}</b></p>
         <div className="grid max-w-md gap-3 sm:grid-cols-2">
-          <Field label="New pass key"><Input type="password" inputMode="numeric" maxLength={6} value={key} onChange={(e) => setKey(e.target.value.replace(/\D/g, ''))} /></Field>
-          <Field label="Repeat pass key"><Input type="password" inputMode="numeric" maxLength={6} value={confirm} onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ''))} /></Field>
+          <Field label="New pass key"><PasswordInput autoComplete="off" inputMode="numeric" maxLength={6} value={key} onChange={(e) => setKey(e.target.value.replace(/\D/g, ''))} /></Field>
+          <Field label="Repeat pass key"><PasswordInput autoComplete="off" inputMode="numeric" maxLength={6} value={confirm} onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ''))} /></Field>
         </div>
         {error && <Alert tone="error" className="mt-3">{error}</Alert>}
         {ok && <Alert tone="success" className="mt-3">Pass key saved.</Alert>}
