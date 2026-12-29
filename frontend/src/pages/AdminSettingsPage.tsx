@@ -40,7 +40,7 @@ export default function AdminSettingsPage() {
       )}
 
       {settings.status === 'success' && settings.draft && (
-        <div className="grid items-start gap-5 lg:grid-cols-[280px_1fr]">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[280px_1fr]">
           <SettingsCategoryNav active={activeCategory} onSelect={setActiveCategory} />
 
           <div className="min-w-0">

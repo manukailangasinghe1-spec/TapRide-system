@@ -11,10 +11,12 @@ const TOKEN_KEY = 'tapride.token';
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly data?: Record<string, unknown>;
+  constructor(status: number, message: string, data?: Record<string, unknown>) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -73,16 +75,17 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return url.toString();
 }
 
-async function errorMessage(response: Response): Promise<string> {
+async function parseErrorResponse(response: Response): Promise<{ message: string; data?: Record<string, unknown> }> {
   try {
-    const body = (await response.json()) as { detail?: unknown };
-    if (typeof body.detail === 'string') return body.detail;
-    if (Array.isArray(body.detail)) return 'Some fields are invalid. Check the form and try again.';
+    const body = (await response.json()) as Record<string, unknown>;
+    if (typeof body.detail === 'string') return { message: body.detail, data: body };
+    if (Array.isArray(body.detail)) return { message: 'Some fields are invalid. Check the form and try again.', data: body };
+    return { message: `Request failed (HTTP ${response.status}).`, data: body };
   } catch {
     // not JSON
   }
-  if (response.status >= 500) return 'The server had a problem. Please try again shortly.';
-  return `Request failed (HTTP ${response.status}).`;
+  if (response.status >= 500) return { message: 'The server had a problem. Please try again shortly.' };
+  return { message: `Request failed (HTTP ${response.status}).` };
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -110,9 +113,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw new ApiError(0, 'Could not reach the TapRide server. Check your connection and try again — nothing was saved.');
   }
   if (!response.ok) {
-    const message = await errorMessage(response);
+    const { message, data } = await parseErrorResponse(response);
     if (response.status === 401 && token && !options.skipUnauthorized) unauthorizedListeners.forEach((fn) => fn());
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, data);
   }
   if (options.raw) return response as unknown as T;
   if (response.status === 204) return undefined as T;

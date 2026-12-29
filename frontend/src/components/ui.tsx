@@ -1,5 +1,5 @@
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from 'lucide-react';
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, Info, Loader2, X, XCircle } from 'lucide-react';
 import { BADGE, cx, statusColor, type BadgeColor } from '../lib/style';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'success';
@@ -84,6 +84,34 @@ const inputClass =
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cx(inputClass, props.className)} />;
+}
+
+/** Password box with an eye button that shows or hides the typed text. */
+export function PasswordInput({ className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [visible, setVisible] = useState(false);
+  const label = visible ? 'Hide password' : 'Show password';
+  return (
+    <span className="relative block">
+      <Input
+        autoComplete="new-password"
+        autoCapitalize="none"
+        spellCheck={false}
+        {...props}
+        type={visible ? 'text' : 'password'}
+        className={cx('pr-11 [&::-ms-reveal]:hidden', className)}
+      />
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        onMouseDown={(e) => e.preventDefault()} // keep the cursor in the box
+        onClick={() => setVisible((v) => !v)}
+        className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-lg text-[#6e7a91] hover:text-[#14213d] focus-visible:ring-2 focus-visible:ring-[#2156e8] focus-visible:outline-none"
+      >
+        {visible ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
+      </button>
+    </span>
+  );
 }
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from deps import AppError, OwnerCtx, approved_owner, current_owner, db_session
 from models import Bus, CrewAssignment, CrewMember, Journey, Route
 from security import decrypt_pii, generate_temporary_password, hash_password, mask_mobile
-from services import accounts, audit, fares, gps, qr, reports
+from services import accounts, audit, bank_details, fares, gps, qr, reports, settlements
 
 router = APIRouter(prefix="/api/v1/owner", tags=["owner"])
 
@@ -173,6 +173,35 @@ def regenerate_static_qr(bus_id: int, ctx: OwnerCtx = Depends(approved_owner),
     return {"static_qr_version": bus.static_qr_version}
 
 
+# ------------------------------------------------------------------ bank details
+
+
+class BankDetailsBody(BaseModel):
+    bank_name: str = Field(max_length=100)
+    bank_branch: str = Field(max_length=100)
+    account_holder_name: str = Field(max_length=100)
+    # Optional when editing: left out or blank keeps the saved number.
+    account_number: str | None = Field(default=None, max_length=40)
+
+
+@router.get("/bank-details")
+def get_bank_details(ctx: OwnerCtx = Depends(current_owner)) -> dict:
+    """Payout bank details of the signed-in owner (account number masked)."""
+    return bank_details.owner_view(ctx.owner)
+
+
+@router.put("/bank-details")
+def save_bank_details(body: BankDetailsBody, ctx: OwnerCtx = Depends(current_owner),
+                      db: Session = Depends(db_session)) -> dict:
+    bank_details.save(ctx.owner, body.bank_name, body.bank_branch, body.account_holder_name,
+                      body.account_number)
+    # The audit entry never contains the account number.
+    audit.record(db, ctx.user, "owner.bank_details_updated", "bus_owner", ctx.owner.id,
+                 category="security", details=f"Bank details saved ({ctx.owner.bank_name}, {bank_details.masked(ctx.owner)})")
+    db.commit()
+    return bank_details.owner_view(ctx.owner)
+
+
 # ------------------------------------------------------------------ crew
 
 
@@ -189,6 +218,7 @@ def _crew_payload(db: Session, crew: CrewMember) -> dict:
         "role": crew.crew_role,
         "license_number": crew.license_number,
         "status": user.status,
+        "removed_at": crew.removed_at.isoformat() if crew.removed_at else None,
         "must_change_password": user.must_change_password,
         "assignments": [{"id": a.id, "bus_id": a.bus_id, "plate_number": a.bus.plate_number,
                          "assigned_from": a.assigned_from.isoformat(),
@@ -198,8 +228,12 @@ def _crew_payload(db: Session, crew: CrewMember) -> dict:
 
 
 @router.get("/crew")
-def list_crew(ctx: OwnerCtx = Depends(current_owner), db: Session = Depends(db_session)) -> dict:
-    rows = db.scalars(select(CrewMember).where(CrewMember.owner_id == ctx.owner.id).order_by(CrewMember.id)).all()
+def list_crew(include_removed: bool = Query(default=False), ctx: OwnerCtx = Depends(current_owner),
+              db: Session = Depends(db_session)) -> dict:
+    query = select(CrewMember).where(CrewMember.owner_id == ctx.owner.id)
+    if not include_removed:
+        query = query.where(CrewMember.removed_at.is_(None))
+    rows = db.scalars(query.order_by(CrewMember.id)).all()
     return {"items": [_crew_payload(db, c) for c in rows]}
 
 
@@ -238,6 +272,8 @@ def reset_crew_password(crew_id: int, ctx: OwnerCtx = Depends(approved_owner),
     crew = db.get(CrewMember, crew_id)
     if crew is None or crew.owner_id != ctx.owner.id:
         raise AppError(404, "Crew member not found.")
+    if crew.removed_at is not None:
+        raise AppError(409, "This crew member has been removed.")
     temp = generate_temporary_password()
     crew.user.password_hash = hash_password(temp)
     crew.user.must_change_password = True
@@ -246,6 +282,38 @@ def reset_crew_password(crew_id: int, ctx: OwnerCtx = Depends(approved_owner),
                  details=f"Temporary password issued to {crew.user.full_name}")
     db.commit()
     return {"temporary_password": temp}
+
+
+@router.post("/crew/{crew_id}/remove")
+def remove_crew(crew_id: int, ctx: OwnerCtx = Depends(approved_owner),
+                db: Session = Depends(db_session)) -> dict:
+    """Soft remove a conductor/driver.
+
+    The row is kept because cash tickets (ON DELETE RESTRICT), journeys and the audit log refer to it.
+    The account can no longer sign in, running sessions stop, and bus assignments end.
+    """
+    crew = db.get(CrewMember, crew_id)
+    if crew is None or crew.owner_id != ctx.owner.id:
+        raise AppError(404, "Crew member not found.")
+    if crew.removed_at is not None:
+        raise AppError(409, "This crew member has already been removed.")
+    today = reports.today_local()
+    ended = 0
+    for a in db.scalars(select(CrewAssignment).where(CrewAssignment.crew_id == crew.id)).all():
+        if a.assigned_to is not None and a.assigned_to < today:
+            continue  # already finished, keep as history
+        if a.assigned_from > today:
+            db.delete(a)  # never started
+        else:
+            a.assigned_to = today
+        ended += 1
+    crew.removed_at = datetime.now(timezone.utc)
+    crew.user.status = "suspended"
+    crew.user.token_version += 1  # revoke active sessions
+    audit.record(db, ctx.user, "crew.removed", "crew_member", crew.id, category="fleet",
+                 details=f"{crew.user.full_name} ({crew.crew_role}) removed; {ended} assignment(s) ended")
+    db.commit()
+    return {"status": "removed"}
 
 
 class AssignmentBody(BaseModel):
@@ -263,6 +331,8 @@ def assign_crew(body: AssignmentBody, ctx: OwnerCtx = Depends(approved_owner),
     crew = db.get(CrewMember, body.crew_id)
     if crew is None or crew.owner_id != ctx.owner.id:
         raise AppError(404, "Crew member not found.")
+    if crew.removed_at is not None:
+        raise AppError(409, "This crew member has been removed.")
     bus = _owned_bus(db, ctx, body.bus_id)
     if bus.status in {"rejected", "suspended"}:
         raise AppError(409, f"Cannot assign crew to a {bus.status} bus.")
@@ -340,6 +410,12 @@ def transaction_report(
         return Response(content=csv_text, media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     return data
+
+
+@router.get("/payouts")
+def list_payouts(ctx: OwnerCtx = Depends(current_owner), db: Session = Depends(db_session)) -> dict:
+    """Payout batches recorded for this owner, newest first, with the bank receipt number."""
+    return {"items": settlements.owner_payouts(db, ctx.owner.id)}
 
 
 @router.get("/reports/settlement")
