@@ -99,7 +99,7 @@ authoritative reference for request and response bodies.
 | POST | `/api/v1/owner/crew/{crew_id}/reset-password` | Reset Crew Password |
 | POST | `/api/v1/owner/crew/{crew_id}/remove` | Remove a conductor/driver: soft remove (cannot sign in, assignments end, past tickets and reports are kept) |
 | GET | `/api/v1/owner/bank-details` | Payout bank details of the signed-in owner (account number masked, never returned in full). |
-| PUT | `/api/v1/owner/bank-details` | Save payout bank details: `bank_name`, `bank_branch`, `account_holder_name`, `account_number` (6-20 digits, stored encrypted). |
+| PUT | `/api/v1/owner/bank-details` | Save payout bank details: `bank_name`, `bank_branch`, `account_holder_name`, `account_number` (6-20 digits, stored encrypted). When details are already saved, a blank or missing `account_number` keeps the saved one. |
 | GET | `/api/v1/owner/payouts` | Payout batches recorded for the owner, with `bank_receipt_number`. |
 | GET | `/api/v1/owner/dashboard/active-buses` | Dashboard Active Buses |
 | GET | `/api/v1/owner/dashboard/revenue` | Dashboard Revenue |

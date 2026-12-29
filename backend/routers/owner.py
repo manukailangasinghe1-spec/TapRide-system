@@ -180,7 +180,8 @@ class BankDetailsBody(BaseModel):
     bank_name: str = Field(max_length=100)
     bank_branch: str = Field(max_length=100)
     account_holder_name: str = Field(max_length=100)
-    account_number: str = Field(max_length=40)
+    # Optional when editing: left out or blank keeps the saved number.
+    account_number: str | None = Field(default=None, max_length=40)
 
 
 @router.get("/bank-details")

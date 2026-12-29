@@ -20,7 +20,8 @@ export default function BankDetailsModal({ open, existing, onClose, onSaved }: P
   const [error, setError] = useState<string | null>(null);
 
   const digits = cleanAccountNumber(account);
-  const valid = bankName.trim().length >= 2 && branch.trim().length >= 2 && holder.trim().length >= 2 && /^\d{6,20}$/.test(digits);
+  const keepsSavedNumber = Boolean(existing?.configured) && digits === '';
+  const valid = bankName.trim().length >= 2 && branch.trim().length >= 2 && holder.trim().length >= 2 && (keepsSavedNumber || /^\d{6,20}$/.test(digits));
 
   const save = async () => {
     setBusy(true);
@@ -30,7 +31,7 @@ export default function BankDetailsModal({ open, existing, onClose, onSaved }: P
         bank_name: bankName.trim(),
         bank_branch: branch.trim(),
         account_holder_name: holder.trim(),
-        account_number: digits,
+        ...(keepsSavedNumber ? {} : { account_number: digits }),
       });
       setAccount('');
       onSaved(saved);
@@ -60,7 +61,7 @@ export default function BankDetailsModal({ open, existing, onClose, onSaved }: P
         <Field label="Account holder name"><Input value={holder} onChange={(e) => setHolder(e.target.value)} maxLength={100} autoComplete="off" /></Field>
         <Field
           label="Account number"
-          hint={existing?.configured ? `Saved account ${existing.account_number_masked}. Enter the full number again to change it.` : '6 to 20 digits'}
+          hint={existing?.configured ? `Saved account ${existing.account_number_masked}. Leave blank to keep it, or enter the full new number.` : '6 to 20 digits'}
         >
           <Input inputMode="numeric" value={account} onChange={(e) => setAccount(e.target.value.replace(/[^\d\s-]/g, ''))} maxLength={40} autoComplete="off" />
         </Field>

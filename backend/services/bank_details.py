@@ -30,13 +30,16 @@ def is_configured(owner: BusOwner) -> bool:
     return bool(owner.account_number_enc and owner.bank_name and owner.account_holder_name)
 
 
-def save(owner: BusOwner, bank_name: str, bank_branch: str, holder: str, account_number: str) -> None:
-    number = clean_account_number(account_number)
+def save(owner: BusOwner, bank_name: str, bank_branch: str, holder: str, account_number: str | None) -> None:
+    """Save the details. When editing, a blank account number keeps the saved one."""
+    keep_number = is_configured(owner) and not (account_number or "").strip()
+    number = None if keep_number else clean_account_number(account_number or "")
     owner.bank_name = clean_text(bank_name, "Bank name")
     owner.bank_branch = clean_text(bank_branch, "Branch")
     owner.account_holder_name = clean_text(holder, "Account holder name")
-    owner.account_number_enc = encrypt_pii(number)
-    owner.account_last4 = number[-4:]
+    if number is not None:
+        owner.account_number_enc = encrypt_pii(number)
+        owner.account_last4 = number[-4:]
     owner.bank_details_updated_at = datetime.now(timezone.utc)
 
 

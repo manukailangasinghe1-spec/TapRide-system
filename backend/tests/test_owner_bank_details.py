@@ -41,6 +41,23 @@ def test_owner_saves_details_and_number_is_masked_and_encrypted(client, world, d
     assert owner.account_last4 == "9012"
 
 
+def test_owner_edits_details_and_can_keep_the_saved_number(client, world):
+    # The first save still needs an account number.
+    assert _save(client, world, account_number="").status_code == 422
+    assert _save(client, world).status_code == 200
+    admin_url = f"/api/v1/admin/owners/{world['owner'].id}/bank-details"
+
+    for blank in ("", "  ", None):
+        r = _save(client, world, bank_branch="Kandy", account_number=blank)
+        assert r.status_code == 200, r.text
+        assert r.json()["bank_branch"] == "Kandy" and r.json()["account_number_masked"] == "****9012"
+    assert client.get(admin_url, headers=auth(world["admin_token"])).json()["account_number"] == ACCOUNT
+
+    assert _save(client, world, account_number="123").status_code == 422
+    assert _save(client, world, account_number="5550001234").json()["account_number_masked"] == "****1234"
+    assert client.get(admin_url, headers=auth(world["admin_token"])).json()["account_number"] == "5550001234"
+
+
 def test_validation_errors(client, world):
     assert _save(client, world, account_number="12ab56").status_code == 422
     assert _save(client, world, account_number="12345").status_code == 422
