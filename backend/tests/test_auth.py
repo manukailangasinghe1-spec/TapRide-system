@@ -236,3 +236,60 @@ def test_otp_sent_via_brevo_email_and_redacted_after_delivery(client, db, monkey
         monkeypatch.setenv("BREVO_API_KEY", "")
         monkeypatch.setenv("EMAIL_SENDER_ADDRESS", "")
         get_settings.cache_clear()
+
+
+def test_login_resumes_pending_email_verification(client):
+    r = client.post("/api/v1/auth/register", json={
+        "full_name": "Pending User", "mobile": "0776666666", "nic": "199366666666",
+        "email": "pending@example.com", "password": PASSWORD})
+    assert r.status_code == 201, r.text
+    first_otp = r.json()["dev_otp"]
+
+    # Wrong password still returns 401 and leaks no verification details
+    bad = client.post("/api/v1/auth/login", json={"identifier": "pending@example.com", "password": "wrong-password1"})
+    assert bad.status_code == 401
+    assert "code" not in bad.json()
+
+    # Valid credentials on pending account return structured 403 so UI can open OTP screen
+    res = client.post("/api/v1/auth/login", json={"identifier": "pending@example.com", "password": PASSWORD})
+    assert res.status_code == 403, res.text
+    body = res.json()
+    assert body["code"] == "verification_required"
+    assert body["mobile"] == "+94776666666"
+    assert body["email"] == "pending@example.com"
+    assert body["otp_sent"] is False  # inside 30 s resend cooldown right after register
+
+    # Completing verification using the returned mobile works and signs the user in
+    verify = client.post("/api/v1/auth/verify-otp", json={"mobile": body["mobile"], "code": first_otp})
+    assert verify.status_code == 200, verify.text
+    token = verify.json()["access_token"]
+    assert client.get("/api/v1/passenger/wallet", headers=auth(token)).status_code == 200
+
+
+def test_admin_can_deactivate_pending_user_and_blocks_activating_without_wallet(client, world, db):
+    from sqlalchemy import select
+
+    from models import User
+    from security import blind_index
+
+    r = client.post("/api/v1/auth/register", json={
+        "full_name": "Abandoned Signup", "mobile": "0775555551", "nic": "199455555551",
+        "email": "abandoned@example.com", "password": PASSWORD})
+    assert r.status_code == 201, r.text
+    user = db.scalar(select(User).where(User.email_hash == blind_index("abandoned@example.com", "email")))
+
+    # Cannot jump directly from pending_verification to active
+    bad = client.post(f"/api/v1/admin/users/{user.id}/status", headers=auth(world["admin_token"]),
+                      json={"status": "active", "reason": "Skip OTP test"})
+    assert bad.status_code == 409
+
+    # Can deactivate (suspend) a pending_verification user
+    ok = client.post(f"/api/v1/admin/users/{user.id}/status", headers=auth(world["admin_token"]),
+                     json={"status": "suspended", "reason": "Unverified duplicate account"})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["status"] == "suspended"
+
+    # Cannot reactivate an unverified passenger who has no wallet
+    reactivate = client.post(f"/api/v1/admin/users/{user.id}/status", headers=auth(world["admin_token"]),
+                             json={"status": "active", "reason": "Attempt reactivate"})
+    assert reactivate.status_code == 409

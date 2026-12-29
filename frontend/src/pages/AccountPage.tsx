@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { api, errorText } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ROLE_HOME, ROLE_LABEL, type LoginResponse } from '../lib/types';
-import { Alert, Button, Card, Field, Input, PageHeader } from '../components/ui';
+import { Alert, Button, Card, Field, PageHeader, PasswordInput } from '../components/ui';
 import ConnectionBanner from '../components/ConnectionBanner';
+import BankDetailsCard from '../features/owner-bank/BankDetailsCard';
 
 export function ChangePasswordForm({ forced = false }: { forced?: boolean }) {
   const { acceptSession, user } = useAuth();
@@ -46,13 +47,13 @@ export function ChangePasswordForm({ forced = false }: { forced?: boolean }) {
       <Alert tone="error">{error}</Alert>
       {ok && <Alert tone="success">Password changed. Other devices have been signed out.</Alert>}
       <Field label={forced ? 'Temporary password' : 'Current password'}>
-        <Input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+        <PasswordInput autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
       </Field>
       <Field label="New password" hint="At least 8 characters with a letter and a number.">
-        <Input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+        <PasswordInput autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
       </Field>
       <Field label="Confirm new password">
-        <Input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        <PasswordInput autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
       </Field>
       <Button type="submit" busy={busy} disabled={!current || !next}>Change password</Button>
     </form>
@@ -84,10 +85,12 @@ export function ProfileDetails() {
 }
 
 export default function AccountPage() {
+  const { user } = useAuth();
   return (
     <div className="max-w-3xl space-y-5">
       <PageHeader title="Account" subtitle="Mobile and NIC are shown masked; they are stored encrypted." />
       <Card title="Profile"><ProfileDetails /></Card>
+      {user?.role === 'owner' && <BankDetailsCard />}
       <Card title="Change password"><ChangePasswordForm /></Card>
     </div>
   );
