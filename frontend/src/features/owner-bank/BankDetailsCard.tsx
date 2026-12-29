@@ -14,7 +14,7 @@ export default function BankDetailsCard() {
       title="Payout bank details"
       subtitle="TapRide pays your earnings into this account."
       className="print:hidden"
-      actions={<Button size="sm" variant="secondary" onClick={() => setEditing(true)}>{details.data?.configured ? 'Edit' : 'Add'}</Button>}
+      actions={<Button size="sm" variant="secondary" disabled={!details.data} onClick={() => setEditing(true)}>{details.data?.configured ? 'Edit' : 'Add'}</Button>}
     >
       <Loadable state={details}>
         {(d) => (d.configured ? (
